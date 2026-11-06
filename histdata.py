@@ -32,20 +32,38 @@ class HistDataBar:
 
 
 def parse_histdata_m1_row(row: Sequence[str], *, source: str = "HistData") -> HistDataBar:
-    """Parse one six-field Generic ASCII row using fixed EST (UTC-05:00)."""
-    if len(row) != 6:
-        raise ValueError(f"{source}: expected 6 semicolon-separated fields, found {len(row)}")
+    """Parse one official HistData Generic ASCII or MetaTrader M1 Bid row.
+
+    Both published formats contain the same OHLC Bid fields. Their naive source
+    timestamps use fixed EST (UTC-05:00), without daylight-saving adjustment.
+    """
     fields = [field.strip() for field in row]
-    try:
-        source_time = datetime.strptime(fields[0], "%Y%m%d %H%M%S")
-    except ValueError as exc:
-        raise ValueError(f"{source}: invalid EST timestamp") from exc
-    if source_time.strftime("%Y%m%d %H%M%S") != fields[0] or source_time.second != 0:
-        raise ValueError(f"{source}: timestamp must be a canonical minute boundary")
+    if len(fields) == 6:
+        timestamp_text = fields[0]
+        try:
+            source_time = datetime.strptime(timestamp_text, "%Y%m%d %H%M%S")
+        except ValueError as exc:
+            raise ValueError(f"{source}: invalid EST timestamp") from exc
+        if source_time.strftime("%Y%m%d %H%M%S") != timestamp_text or source_time.second != 0:
+            raise ValueError(f"{source}: timestamp must be a canonical minute boundary")
+        price_fields, volume_field = fields[1:5], fields[5]
+    elif len(fields) == 7:
+        timestamp_text = f"{fields[0]} {fields[1]}"
+        try:
+            source_time = datetime.strptime(timestamp_text, "%Y.%m.%d %H:%M")
+        except ValueError as exc:
+            raise ValueError(f"{source}: invalid EST timestamp") from exc
+        if source_time.strftime("%Y.%m.%d %H:%M") != timestamp_text:
+            raise ValueError(f"{source}: timestamp must be canonical YYYY.MM.DD HH:MM")
+        price_fields, volume_field = fields[2:6], fields[6]
+    else:
+        raise ValueError(
+            f"{source}: expected 6 Generic ASCII or 7 MetaTrader fields, found {len(fields)}"
+        )
 
     try:
-        open_price, high, low, close = (Decimal(value) for value in fields[1:5])
-        reported_volume = Decimal(fields[5])
+        open_price, high, low, close = (Decimal(value) for value in price_fields)
+        reported_volume = Decimal(volume_field)
     except InvalidOperation as exc:
         raise ValueError(f"{source}: malformed numeric field") from exc
     prices = (open_price, high, low, close)
@@ -59,37 +77,123 @@ def parse_histdata_m1_row(row: Sequence[str], *, source: str = "HistData") -> Hi
     timestamp_utc = source_time.replace(tzinfo=EST_FIXED).astimezone(UTC)
     return HistDataBar(timestamp_utc, open_price, high, low, close)
 
-
 def load_histdata_m1_month_from_zip(
     archive_path: str | Path, *, year: int, month: int
 ) -> tuple[HistDataBar, ...]:
-    """Read only the requested original-EST month from an annual HistData ZIP."""
+    """Read one month from an annual official HistData ASCII or MetaTrader ZIP.
+
+    Exact duplicate source rows are discarded in memory. Conflicting duplicate
+    timestamps and unique out-of-order rows are rejected. The source ZIP is never
+    changed.
+    """
     if not 1 <= month <= 12:
         raise ValueError("month must be between 1 and 12")
     if year < 1 or year > 9999:
         raise ValueError("year must be a four-digit calendar year")
 
-    expected_csv = f"DAT_ASCII_EURUSD_M1_{year:04d}.csv"
+    expected_ascii = f"DAT_ASCII_EURUSD_M1_{year:04d}.csv"
+    expected_metatrader = f"DAT_MT_EURUSD_M1_{year:04d}.csv"
     bars: list[HistDataBar] = []
     try:
         with zipfile.ZipFile(archive_path) as archive:
             csv_names = [name for name in archive.namelist() if name.lower().endswith(".csv")]
-            if csv_names != [expected_csv]:
-                raise ValueError(f"expected exactly one annual CSV named {expected_csv}")
-            prefix = f"{year:04d}{month:02d}"
-            with archive.open(expected_csv, "r") as binary:
-                reader = csv.reader(io.TextIOWrapper(binary, encoding="utf-8-sig", newline=""), delimiter=";")
+            if len(csv_names) != 1 or csv_names[0] not in (expected_ascii, expected_metatrader):
+                raise ValueError(
+                    f"expected exactly one annual CSV named {expected_ascii} or {expected_metatrader}"
+                )
+            csv_name = csv_names[0]
+            delimiter = ";" if csv_name == expected_ascii else ","
+            prefix = f"{year:04d}{month:02d}" if delimiter == ";" else (
+                f"{year:04d}.{month:02d}."
+            )
+            seen_rows: dict[datetime, tuple[str, ...]] = {}
+            previous_timestamp: datetime | None = None
+            with archive.open(csv_name, "r") as binary:
+                reader = csv.reader(
+                    io.TextIOWrapper(binary, encoding="utf-8-sig", newline=""),
+                    delimiter=delimiter,
+                )
                 for row_number, row in enumerate(reader, 1):
                     if not row or not row[0].strip().startswith(prefix):
                         continue
-                    bar = parse_histdata_m1_row(row, source=f"{expected_csv}:{row_number}")
-                    if bars and bar.timestamp_utc <= bars[-1].timestamp_utc:
-                        raise ValueError("HistData M1 timestamps must be strictly increasing and unique")
+                    bar = parse_histdata_m1_row(row, source=f"{csv_name}:{row_number}")
+                    source_time = bar.timestamp_utc.astimezone(EST_FIXED)
+                    if source_time.year != year or source_time.month != month:
+                        continue
+                    normalized_row = tuple(field.strip() for field in row)
+                    prior_row = seen_rows.get(bar.timestamp_utc)
+                    if prior_row is not None:
+                        if prior_row == normalized_row:
+                            continue
+                        raise ValueError(
+                            f"{csv_name}:{row_number}: conflicting duplicate timestamp"
+                        )
+                    if previous_timestamp is not None and bar.timestamp_utc < previous_timestamp:
+                        raise ValueError(
+                            f"{csv_name}:{row_number}: unique timestamps must be strictly increasing"
+                        )
+                    seen_rows[bar.timestamp_utc] = normalized_row
+                    previous_timestamp = bar.timestamp_utc
                     bars.append(bar)
     except (OSError, zipfile.BadZipFile, UnicodeError) as exc:
         raise ValueError(f"cannot read HistData archive: {archive_path}") from exc
     if not bars:
         raise ValueError(f"archive contains no rows for {year:04d}-{month:02d} EST")
+    return tuple(bars)
+
+
+def load_histdata_m1_year_from_zip(
+    archive_path: str | Path, *, year: int
+) -> tuple[HistDataBar, ...]:
+    """Read and validate one complete annual ASCII or MetaTrader archive."""
+    if year < 1 or year > 9999:
+        raise ValueError("year must be a four-digit calendar year")
+
+    expected_ascii = f"DAT_ASCII_EURUSD_M1_{year:04d}.csv"
+    expected_metatrader = f"DAT_MT_EURUSD_M1_{year:04d}.csv"
+    bars: list[HistDataBar] = []
+    try:
+        with zipfile.ZipFile(archive_path) as archive:
+            csv_names = [name for name in archive.namelist() if name.lower().endswith(".csv")]
+            if len(csv_names) != 1 or csv_names[0] not in (expected_ascii, expected_metatrader):
+                raise ValueError(
+                    f"expected exactly one annual CSV named {expected_ascii} or {expected_metatrader}"
+                )
+            csv_name = csv_names[0]
+            delimiter = ";" if csv_name == expected_ascii else ","
+            seen_rows: dict[datetime, tuple[str, ...]] = {}
+            previous_timestamp: datetime | None = None
+            with archive.open(csv_name, "r") as binary:
+                reader = csv.reader(
+                    io.TextIOWrapper(binary, encoding="utf-8-sig", newline=""),
+                    delimiter=delimiter,
+                )
+                for row_number, row in enumerate(reader, 1):
+                    if not row:
+                        continue
+                    bar = parse_histdata_m1_row(row, source=f"{csv_name}:{row_number}")
+                    source_time = bar.timestamp_utc.astimezone(EST_FIXED)
+                    if source_time.year != year:
+                        raise ValueError(f"{csv_name}:{row_number}: timestamp outside requested year")
+                    normalized_row = tuple(field.strip() for field in row)
+                    prior_row = seen_rows.get(bar.timestamp_utc)
+                    if prior_row is not None:
+                        if prior_row == normalized_row:
+                            continue
+                        raise ValueError(
+                            f"{csv_name}:{row_number}: conflicting duplicate timestamp"
+                        )
+                    if previous_timestamp is not None and bar.timestamp_utc < previous_timestamp:
+                        raise ValueError(
+                            f"{csv_name}:{row_number}: unique timestamps must be strictly increasing"
+                        )
+                    seen_rows[bar.timestamp_utc] = normalized_row
+                    previous_timestamp = bar.timestamp_utc
+                    bars.append(bar)
+    except (OSError, zipfile.BadZipFile, UnicodeError) as exc:
+        raise ValueError(f"cannot read HistData archive: {archive_path}") from exc
+    if not bars:
+        raise ValueError(f"archive contains no rows for {year:04d}")
     return tuple(bars)
 
 

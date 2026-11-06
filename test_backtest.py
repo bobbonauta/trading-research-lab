@@ -12,6 +12,7 @@ from pathlib import Path
 from backtest import (
     Bar,
     CostModel,
+    ForexCostModel,
     QuantityConstraints,
     _trade_distribution,
     SignalDecision,
@@ -89,6 +90,95 @@ def write_fixture_dataset(root: Path, rows, *, symbol="BTCUSDT", interval="1d", 
 
 
 class BacktestTests(unittest.TestCase):
+    def test_forex_cost_accounting_reconciles_bid_ask_slippage_and_commissions(self):
+        bars = (
+            Bar("2020-01-01T00:00:00Z", 1.1000, 1.1005, 1.0995, 1.1001, close_time="2020-01-01T01:00:00Z"),
+            Bar("2020-01-01T01:00:00Z", 1.1000, 1.1010, 1.0998, 1.1005, close_time="2020-01-01T02:00:00Z"),
+            Bar("2020-01-01T02:00:00Z", 1.1010, 1.1015, 1.1008, 1.1012, close_time="2020-01-01T03:00:00Z"),
+        )
+        costs = ForexCostModel(1.0, 0.3, 3.50)
+
+        def policy(history, in_position, bars_held):
+            if not in_position and history[-1].session == bars[0].session:
+                return SignalDecision("BUY", "exp007_channel_breakout")
+            if in_position and history[-1].session == bars[1].session:
+                return SignalDecision("SELL", "exp007_channel_exit")
+            return None
+
+        result = run_backtest(
+            bars, initial_capital=10_000, costs=costs,
+            constraints=QuantityConstraints(1000, 1000), signal_policy=policy,
+            expected_interval_seconds=3600,
+        )
+        entry, exit_fill = result.fills
+        self.assertEqual((entry.side, exit_fill.side), ("BUY", "SELL"))
+        self.assertEqual(entry.quantity, 9000)
+        self.assertEqual(entry.reference_price, 1.1000)
+        self.assertAlmostEqual(entry.fill_price, 1.10013, places=10)
+        self.assertAlmostEqual(exit_fill.reference_price, 1.1010, places=10)
+        self.assertAlmostEqual(exit_fill.fill_price, 1.10097, places=10)
+        self.assertAlmostEqual(entry.commission, 0.315, places=10)
+        self.assertAlmostEqual(exit_fill.commission, 0.315, places=10)
+        self.assertAlmostEqual(result.total_costs, 2.07, places=8)
+        self.assertAlmostEqual(result.trades[0].gross_pnl, 9.0, places=8)
+        self.assertAlmostEqual(result.trades[0].net_pnl, 6.93, places=8)
+        self.assertAlmostEqual(result.final_capital, 10_006.93, places=7)
+
+    def test_gap_cancels_pending_order_and_resets_signal_history(self):
+        bars = (
+            Bar("2020-01-01T00:00:00Z", 1.1, 1.101, 1.099, 1.1, close_time="2020-01-01T01:00:00Z"),
+            Bar("2020-01-01T02:00:00Z", 1.1, 1.101, 1.099, 1.1, close_time="2020-01-01T03:00:00Z"),
+            Bar("2020-01-01T03:00:00Z", 1.1, 1.101, 1.099, 1.1, close_time="2020-01-01T04:00:00Z"),
+        )
+        observed_histories = []
+
+        def policy(history, in_position, bars_held):
+            observed_histories.append(tuple(item.session for item in history))
+            if history[-1].session == bars[0].session:
+                return SignalDecision("BUY", "exp007_channel_breakout")
+            return None
+
+        result = run_backtest(
+            bars, initial_capital=10_000, costs=ForexCostModel(0, 0, 0),
+            constraints=QuantityConstraints(1000, 1000), signal_policy=policy,
+            expected_interval_seconds=3600,
+        )
+        self.assertEqual(result.fills, ())
+        self.assertEqual(len(result.rejected_orders), 1)
+        self.assertEqual(result.rejected_orders[0].detail, "cancelled_due_to_noncontiguous_bar")
+        self.assertEqual(observed_histories, [(bars[0].session,), (bars[1].session,)])
+
+    def test_exp007_exp008_and_exp009_emit_their_frozen_signal_rules(self):
+        start = datetime(2020, 1, 1, tzinfo=timezone.utc)
+
+        def make_hour(index, close, high, low):
+            session = (start + timedelta(hours=index)).isoformat().replace("+00:00", "Z")
+            return Bar(session, close, high, low, close)
+
+        trend = [make_hour(i, 1.1000, 1.1010, 1.0990) for i in range(24)]
+        trend.append(make_hour(24, 1.1020, 1.1030, 1.1010))
+        trend_policy = make_exp_strategy_policy(
+            "EXP-007", {"entry_lookback": 24, "exit_lookback": 12, "maximum_held_bars": 168}
+        )
+        self.assertEqual(trend_policy(trend, False, 0), SignalDecision("BUY", "exp007_channel_breakout"))
+
+        reversal = [make_hour(i, close, close + 0.001, close - 0.001) for i, close in enumerate((1.102, 1.101, 1.100))]
+        reversal_policy = make_exp_strategy_policy(
+            "EXP-008", {"rsi_period": 2, "entry_threshold": 10, "exit_threshold": 50, "maximum_held_bars": 24}
+        )
+        self.assertEqual(reversal_policy(reversal, False, 0), SignalDecision("BUY", "exp008_rsi_entry"))
+
+        squeeze = [make_hour(i, 1.100, 1.110, 1.090) for i in range(25)]
+        squeeze.extend(make_hour(i, 1.100, 1.101, 1.099) for i in range(25, 31))
+        squeeze.append(make_hour(31, 1.120, 1.121, 1.099))
+        breakout_policy = make_exp_strategy_policy(
+            "EXP-009", {
+                "breakout_lookback": 12, "short_range_bars": 6, "reference_bars": 24,
+                "compression_ratio": 0.65, "exit_lookback": 6, "maximum_held_bars": 24,
+            }
+        )
+        self.assertEqual(breakout_policy(squeeze, False, 0), SignalDecision("BUY", "exp009_compression_breakout"))
+
     def test_entry_uses_next_open_after_closed_bar_signal(self):
         closes = [100.0] * 100 + [101.0, 102.0, 103.0, 104.0]
         opens = closes.copy()

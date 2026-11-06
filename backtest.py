@@ -14,11 +14,14 @@ from math import fsum, isfinite
 from statistics import fmean
 from pathlib import Path
 from typing import Callable, Literal, Sequence
+from zoneinfo import ZoneInfo
+
+from histdata import aggregate_histdata_m1, load_histdata_m1_year_from_zip
 
 FAST_PERIOD = 20
 SLOW_PERIOD = 100
 Side = Literal["BUY", "SELL"]
-Reason = Literal["sma_cross", "end_of_test", "benchmark", "exp002_channel_breakout", "exp002_channel_exit", "exp003_rsi_entry", "exp003_rsi_exit", "exp003_time_stop", "exp004_volatility_shock", "exp004_time_stop", "exp005_compression_breakout", "exp005_trailing_exit", "exp005_time_stop", "exp006_capitulation_entry", "exp006_reversion_exit", "exp006_time_stop"]
+Reason = Literal["sma_cross", "end_of_test", "benchmark", "exp002_channel_breakout", "exp002_channel_exit", "exp003_rsi_entry", "exp003_rsi_exit", "exp003_time_stop", "exp004_volatility_shock", "exp004_time_stop", "exp005_compression_breakout", "exp005_trailing_exit", "exp005_time_stop", "exp006_capitulation_entry", "exp006_reversion_exit", "exp006_time_stop", "exp007_channel_breakout", "exp007_channel_exit", "exp007_time_stop", "exp008_rsi_entry", "exp008_rsi_exit", "exp008_time_stop", "exp009_compression_breakout", "exp009_channel_exit", "exp009_time_stop"]
 TIMESTAMP_SWITCH_DATE = date(2025, 1, 1)
 DEFAULT_START = date(2018, 1, 1)
 DEFAULT_END = date(2025, 12, 31)
@@ -47,6 +50,30 @@ class CostModel:
             raise ValueError("costs must be finite non-negative basis-point values")
         if self.commission_bps >= 10_000 or self.spread_bps / 2 + self.slippage_bps >= 10_000:
             raise ValueError("costs must leave a positive execution price")
+
+
+@dataclass(frozen=True)
+class ForexCostModel:
+    """Fixed EURUSD research costs against source Bid prices."""
+
+    spread_total_pips: float
+    slippage_pips_per_side: float
+    commission_usd_per_100k_eur: float
+    pip_size: float = 0.0001
+
+    def __post_init__(self):
+        values = (
+            self.spread_total_pips,
+            self.slippage_pips_per_side,
+            self.commission_usd_per_100k_eur,
+        )
+        if any(not isinstance(value, (int, float)) or not isfinite(value) or value < 0 for value in values):
+            raise ValueError("Forex costs must be finite and non-negative")
+        if not isinstance(self.pip_size, (int, float)) or not isfinite(self.pip_size) or self.pip_size <= 0:
+            raise ValueError("pip_size must be finite and positive")
+
+
+ExecutionCosts = CostModel | ForexCostModel
 
 
 @dataclass(frozen=True)
@@ -417,12 +444,22 @@ def load_binance_quantity_constraints(snapshot_path: str | Path, *, symbol: str 
         raise ValueError(f"cannot derive {symbol} constraints from exchangeInfo snapshot") from exc
 
 
-def _execution_price(reference: float, side: Side, costs: CostModel) -> float:
+def _execution_price(reference: float, side: Side, costs: ExecutionCosts) -> float:
+    if isinstance(costs, ForexCostModel):
+        adjustment_pips = costs.slippage_pips_per_side
+        if side == "BUY":
+            adjustment_pips += costs.spread_total_pips
+        price = reference + adjustment_pips * costs.pip_size * (1 if side == "BUY" else -1)
+        if price <= 0:
+            raise ValueError("Forex costs produce a non-positive execution price")
+        return price
     impact = (costs.spread_bps / 2 + costs.slippage_bps) / 10_000
     return reference * (1 + impact if side == "BUY" else 1 - impact)
 
 
-def _commission(price: float, quantity: float, costs: CostModel) -> float:
+def _commission(price: float, quantity: float, costs: ExecutionCosts) -> float:
+    if isinstance(costs, ForexCostModel):
+        return quantity * costs.commission_usd_per_100k_eur / 100_000
     return price * quantity * costs.commission_bps / 10_000
 
 
@@ -450,9 +487,9 @@ def _fill_cost(fill: Fill) -> float:
 
 
 def _buy(cash: float, reference: float, session: str, signal: str | None, reason: Reason,
-         costs: CostModel, rules: QuantityConstraints) -> tuple[Fill | None, str | None]:
+         costs: ExecutionCosts, rules: QuantityConstraints) -> tuple[Fill | None, str | None]:
     price = _execution_price(reference, "BUY", costs)
-    unit_cash = price * (1 + costs.commission_bps / 10_000)
+    unit_cash = price + _commission(price, 1.0, costs)
     desired = cash / unit_cash
     if rules.max_quantity is not None:
         desired = min(desired, rules.max_quantity)
@@ -475,7 +512,7 @@ def _buy(cash: float, reference: float, session: str, signal: str | None, reason
 
 
 def _sell(quantity: float, entry: Fill, reference: float, session: str, signal: str | None,
-          reason: Reason, costs: CostModel, rules: QuantityConstraints) -> tuple[Fill | None, str | None]:
+          reason: Reason, costs: ExecutionCosts, rules: QuantityConstraints) -> tuple[Fill | None, str | None]:
     rejection = _reject_quantity(quantity, reference, rules)
     if rejection:
         return None, rejection
@@ -496,7 +533,7 @@ def _run_inputs(bars, initial_capital, costs, constraints):
     data = _validate_bars(bars)
     if not isinstance(initial_capital, (int, float)) or not isfinite(initial_capital) or initial_capital <= 0:
         raise ValueError("initial_capital must be finite and positive")
-    if not isinstance(costs, CostModel) or not isinstance(constraints, QuantityConstraints):
+    if not isinstance(costs, (CostModel, ForexCostModel)) or not isinstance(constraints, QuantityConstraints):
         raise ValueError("invalid cost model or quantity constraints")
     return data
 
@@ -507,13 +544,28 @@ def _result(initial, cash, quantity, fills, rejected, trades, curve):
                           fsum(_fill_cost(fill) for fill in fills), (final - initial) / initial)
 
 
+def _marked_equity(cash: float, quantity: float, bid_price: float, costs: ExecutionCosts) -> float:
+    if quantity <= 0:
+        return cash
+    if isinstance(costs, ForexCostModel):
+        liquidation_bid = _execution_price(bid_price, "SELL", costs)
+        return cash + quantity * liquidation_bid - _commission(liquidation_bid, quantity, costs)
+    return cash + quantity * bid_price
+
+
 def run_backtest(
-    bars: Sequence[Bar], *, initial_capital: float, costs: CostModel,
+    bars: Sequence[Bar], *, initial_capital: float, costs: ExecutionCosts,
     constraints: QuantityConstraints = WHOLE_UNIT_CONSTRAINTS,
     signal_policy: SignalPolicy | None = None,
     signal_history: Sequence[Bar] = (),
+    expected_interval_seconds: int | None = None,
 ) -> BacktestResult:
     data = _run_inputs(bars, initial_capital, costs, constraints)
+    if expected_interval_seconds is not None:
+        if type(expected_interval_seconds) is not int or expected_interval_seconds <= 0:
+            raise ValueError("expected_interval_seconds must be a positive integer")
+        if signal_policy is None:
+            raise ValueError("gap-aware execution requires an explicit signal_policy")
     prefix = tuple(signal_history)
     if prefix:
         prefix = _validate_bars(prefix)
@@ -528,7 +580,35 @@ def run_backtest(
     pending: tuple[Side, str, Reason] | None = None
     fills, rejected, trades, curve = [], [], [], []
     closes = [float(bar.close) for bar in data]
+    if expected_interval_seconds is not None and prefix:
+        suffix_start = len(prefix) - 1
+        while suffix_start > 0:
+            elapsed = (
+                _bar_datetime(prefix[suffix_start].session)
+                - _bar_datetime(prefix[suffix_start - 1].session)
+            ).total_seconds()
+            if elapsed != expected_interval_seconds:
+                break
+            suffix_start -= 1
+        prefix = prefix[suffix_start:]
+    signal_buffer = list(prefix)
+    previous_bar = prefix[-1] if prefix else None
     for i, bar in enumerate(data):
+        if expected_interval_seconds is not None and previous_bar is not None:
+            elapsed = (
+                _bar_datetime(bar.session) - _bar_datetime(previous_bar.session)
+            ).total_seconds()
+            if elapsed != expected_interval_seconds:
+                if pending is not None:
+                    side, signal, reason = pending
+                    rejected.append(
+                        RejectedOrder(
+                            side, reason, signal, bar.session,
+                            "cancelled_due_to_noncontiguous_bar",
+                        )
+                    )
+                    pending = None
+                signal_buffer = []
         if pending is not None:
             side, signal, reason = pending
             if side == "BUY" and qty == 0:
@@ -566,8 +646,9 @@ def run_backtest(
                 trades.append(_trade(entry, fill))
                 fills.append(fill)
                 qty, entry, entry_index = 0.0, None, None
-        curve.append(EquityPoint(bar.session, cash, qty, cash + qty * float(bar.close)))
+        curve.append(EquityPoint(bar.session, cash, qty, _marked_equity(cash, qty, float(bar.close), costs)))
         if final_bar:
+            previous_bar = bar
             continue
 
         if signal_policy is None:
@@ -583,7 +664,7 @@ def run_backtest(
                 SignalDecision("SELL", "sma_cross") if qty > 0 and down else None
             )
         else:
-            history = prefix + data[:i + 1]
+            history = tuple(signal_buffer + [bar]) if expected_interval_seconds is not None else prefix + data[:i + 1]
             bars_held = i - entry_index + 1 if entry_index is not None else 0
             decision = signal_policy(history, qty > 0, bars_held)
             if decision is not None and not isinstance(decision, SignalDecision):
@@ -594,6 +675,9 @@ def run_backtest(
                 pending = (decision.action, bar.session, decision.reason)
             elif qty > 0 and decision.action == "SELL":
                 pending = (decision.action, bar.session, decision.reason)
+        if expected_interval_seconds is not None:
+            signal_buffer.append(bar)
+        previous_bar = bar
     return _result(initial, cash, qty, fills, rejected, trades, curve)
 
 
@@ -755,9 +839,106 @@ def make_exp_strategy_policy(experiment_id: str, parameters: dict) -> SignalPoli
 
         return high_volume_shock_reversal
 
+    if experiment_id == "EXP-007":
+        entry_lookback = int(parameters["entry_lookback"])
+        exit_lookback = int(parameters["exit_lookback"])
+        maximum_held_bars = int(parameters["maximum_held_bars"])
+        if min(entry_lookback, exit_lookback, maximum_held_bars) <= 0:
+            raise ValueError("EXP-007 lookbacks and maximum holding period must be positive")
+
+        def trend_continuation(history: Sequence[Bar], in_position: bool, bars_held: int) -> SignalDecision | None:
+            index = len(history) - 1
+            current = history[-1]
+            if in_position:
+                if bars_held >= maximum_held_bars:
+                    return SignalDecision("SELL", "exp007_time_stop")
+                if index >= exit_lookback:
+                    prior_lows = [bar.low for bar in history[index - exit_lookback:index]]
+                    if current.close < min(prior_lows):
+                        return SignalDecision("SELL", "exp007_channel_exit")
+            elif index >= entry_lookback:
+                prior_highs = [bar.high for bar in history[index - entry_lookback:index]]
+                if current.close > max(prior_highs):
+                    return SignalDecision("BUY", "exp007_channel_breakout")
+            return None
+
+        return trend_continuation
+
+    if experiment_id == "EXP-008":
+        period = int(parameters["rsi_period"])
+        entry_threshold = float(parameters["entry_threshold"])
+        exit_threshold = float(parameters["exit_threshold"])
+        maximum_held_bars = int(parameters["maximum_held_bars"])
+        if (
+            period <= 0 or maximum_held_bars <= 0
+            or not 0 <= entry_threshold < exit_threshold <= 100
+        ):
+            raise ValueError("invalid EXP-008 RSI parameters")
+
+        def mean_reversion(history: Sequence[Bar], in_position: bool, bars_held: int) -> SignalDecision | None:
+            if in_position and bars_held >= maximum_held_bars:
+                return SignalDecision("SELL", "exp008_time_stop")
+            value = _simple_rsi(history, period)
+            if value is None:
+                return None
+            if in_position and value >= exit_threshold:
+                return SignalDecision("SELL", "exp008_rsi_exit")
+            if not in_position and value <= entry_threshold:
+                return SignalDecision("BUY", "exp008_rsi_entry")
+            return None
+
+        return mean_reversion
+
+    if experiment_id == "EXP-009":
+        breakout_lookback = int(parameters["breakout_lookback"])
+        short_range_bars = int(parameters["short_range_bars"])
+        reference_bars = int(parameters["reference_bars"])
+        compression_ratio = float(parameters["compression_ratio"])
+        exit_lookback = int(parameters["exit_lookback"])
+        maximum_held_bars = int(parameters["maximum_held_bars"])
+        if (
+            breakout_lookback <= 0 or short_range_bars <= 0 or reference_bars <= 0
+            or exit_lookback <= 0 or maximum_held_bars <= 0
+            or not 0 < compression_ratio < 1
+        ):
+            raise ValueError("invalid EXP-009 compression-breakout parameters")
+
+        def compressed_volatility_breakout(
+            history: Sequence[Bar], in_position: bool, bars_held: int
+        ) -> SignalDecision | None:
+            index = len(history) - 1
+            current = history[-1]
+            if in_position:
+                if bars_held >= maximum_held_bars:
+                    return SignalDecision("SELL", "exp009_time_stop")
+                if index >= exit_lookback:
+                    prior_lows = [bar.low for bar in history[index - exit_lookback:index]]
+                    if current.close < min(prior_lows):
+                        return SignalDecision("SELL", "exp009_channel_exit")
+                return None
+
+            needed = short_range_bars + reference_bars + 1
+            if index < needed or index < breakout_lookback:
+                return None
+            short_start = index - short_range_bars
+            reference_start = short_start - reference_bars
+            short_mean = fmean(
+                _true_range_at(history, i) for i in range(short_start, index)
+            )
+            reference_mean = fmean(
+                _true_range_at(history, i) for i in range(reference_start, short_start)
+            )
+            prior_highs = [bar.high for bar in history[index - breakout_lookback:index]]
+            if reference_mean > 0 and short_mean <= compression_ratio * reference_mean:
+                if current.close > max(prior_highs):
+                    return SignalDecision("BUY", "exp009_compression_breakout")
+            return None
+
+        return compressed_volatility_breakout
+
     raise ValueError(f"unknown experiment strategy: {experiment_id}")
 
-def run_buy_and_hold(bars: Sequence[Bar], *, initial_capital: float, costs: CostModel,
+def run_buy_and_hold(bars: Sequence[Bar], *, initial_capital: float, costs: ExecutionCosts,
                      constraints: QuantityConstraints) -> BacktestResult:
     data = _run_inputs(bars, initial_capital, costs, constraints)
     initial, cash, qty = float(initial_capital), float(initial_capital), 0.0
@@ -783,7 +964,7 @@ def run_buy_and_hold(bars: Sequence[Bar], *, initial_capital: float, costs: Cost
                 trades.append(_trade(entry, fill))
                 fills.append(fill)
                 qty, entry = 0.0, None
-        curve.append(EquityPoint(bar.session, cash, qty, cash + qty * float(bar.close)))
+        curve.append(EquityPoint(bar.session, cash, qty, _marked_equity(cash, qty, float(bar.close), costs)))
     return _result(initial, cash, qty, fills, rejected, trades, curve)
 
 
@@ -1238,6 +1419,30 @@ TRL005_STRATEGIES = {
 }
 TRL005_COSTS = {"base": BASE_COSTS, "stress_double_all_costs": STRESS_COSTS}
 
+TRL008F_WINDOWS = {
+    "development": (date(2018, 1, 1), date(2020, 12, 31)),
+    "validation": (date(2021, 1, 1), date(2022, 12, 31)),
+}
+TRL008F_CONFIGS = {
+    "EXP-007": (
+        {"config_id": "C24", "parameters": {"entry_lookback": 24, "exit_lookback": 12, "maximum_held_bars": 168}},
+        {"config_id": "C48", "parameters": {"entry_lookback": 48, "exit_lookback": 24, "maximum_held_bars": 168}},
+    ),
+    "EXP-008": (
+        {"config_id": "R2_10", "parameters": {"rsi_period": 2, "entry_threshold": 10, "exit_threshold": 50, "maximum_held_bars": 24}},
+        {"config_id": "R3_10", "parameters": {"rsi_period": 3, "entry_threshold": 10, "exit_threshold": 50, "maximum_held_bars": 24}},
+    ),
+    "EXP-009": (
+        {"config_id": "C12", "parameters": {"breakout_lookback": 12, "short_range_bars": 6, "reference_bars": 24, "compression_ratio": 0.65, "exit_lookback": 6, "maximum_held_bars": 24}},
+        {"config_id": "C24", "parameters": {"breakout_lookback": 24, "short_range_bars": 6, "reference_bars": 24, "compression_ratio": 0.65, "exit_lookback": 6, "maximum_held_bars": 24}},
+    ),
+}
+TRL008F_COSTS = {
+    "base": ForexCostModel(1.0, 0.3, 3.50),
+    "stress_double_all_costs": ForexCostModel(2.0, 0.6, 7.00),
+}
+TRL008F_CONSTRAINTS = QuantityConstraints(min_quantity=1000, step_size=1000)
+
 
 def _trade_duration_summary(result: BacktestResult) -> dict:
     hours = []
@@ -1571,12 +1776,371 @@ def run_trl005(
     raise ValueError("TRL-005 phase must be development or validation")
 
 
+def _trl008f_is_tradable(timestamp: datetime) -> bool:
+    local = timestamp.astimezone(ZoneInfo("America/New_York"))
+    minute_of_day = local.hour * 60 + local.minute
+    if local.weekday() == 6:
+        return minute_of_day >= 17 * 60
+    if local.weekday() in (0, 1, 2, 3):
+        return True
+    if local.weekday() == 4:
+        return minute_of_day < 17 * 60
+    return False
+
+
+def _trl008f_load_market_bars(dataset_dir: str | Path) -> tuple[tuple[Bar, ...], dict]:
+    root = Path(dataset_dir)
+    all_bars: list[Bar] = []
+    annual = {}
+    for year in range(2018, 2023):
+        fmt = "ASCII" if year == 2020 else "MT"
+        archive_path = root / f"HISTDATA_COM_{fmt}_EURUSD_M1{year}.zip"
+        m1_bars = load_histdata_m1_year_from_zip(archive_path, year=year)
+        h1_bars = aggregate_histdata_m1(m1_bars, hours=1)
+        year_bars = tuple(
+            Bar(
+                _format_utc_timestamp(bar.timestamp_utc),
+                float(bar.open), float(bar.high), float(bar.low), float(bar.close),
+                close_time=_format_utc_timestamp(bar.timestamp_utc + timedelta(hours=1)),
+            )
+            for bar in h1_bars
+        )
+        tradable = tuple(
+            bar for bar in year_bars if _trl008f_is_tradable(_bar_datetime(bar.session))
+        )
+        annual[str(year)] = {
+            "archive": archive_path.name,
+            "archive_bytes": archive_path.stat().st_size,
+            "archive_sha256": _sha256_file(archive_path),
+            "m1_unique_rows": len(m1_bars),
+            "complete_utc_h1_bars": len(year_bars),
+            "h1_bars_outside_weekly_session": len(year_bars) - len(tradable),
+            "eligible_h1_bars": len(tradable),
+            "first_m1_utc": _format_utc_timestamp(m1_bars[0].timestamp_utc),
+            "last_m1_utc": _format_utc_timestamp(m1_bars[-1].timestamp_utc),
+        }
+        all_bars.extend(tradable)
+    return _validate_bars(all_bars), annual
+
+
+def _trl008f_trade_duration(result: BacktestResult, bars: Sequence[Bar]) -> dict:
+    durations = []
+    held_h1 = []
+    timestamps = [_bar_datetime(bar.session) for bar in bars]
+    for trade in result.trades:
+        start = _bar_datetime(trade.entry.fill_session)
+        end = _bar_datetime(trade.exit.fill_session)
+        durations.append(max(0.0, (end - start).total_seconds() / 3600))
+        held_h1.append(sum(start <= timestamp < end for timestamp in timestamps))
+    if not durations:
+        return {
+            "trade_count": 0, "min_wall_clock_hours": None, "median_wall_clock_hours": None,
+            "mean_wall_clock_hours": None, "max_wall_clock_hours": None,
+            "min_observed_h1_bars": None, "median_observed_h1_bars": None,
+            "mean_observed_h1_bars": None, "max_observed_h1_bars": None,
+        }
+    ordered_hours, ordered_bars = sorted(durations), sorted(held_h1)
+    return {
+        "trade_count": len(durations),
+        "min_wall_clock_hours": min(durations),
+        "median_wall_clock_hours": _linear_quantile(ordered_hours, 0.5),
+        "mean_wall_clock_hours": fsum(durations) / len(durations),
+        "max_wall_clock_hours": max(durations),
+        "min_observed_h1_bars": min(held_h1),
+        "median_observed_h1_bars": _linear_quantile(ordered_bars, 0.5),
+        "mean_observed_h1_bars": fsum(held_h1) / len(held_h1),
+        "max_observed_h1_bars": max(held_h1),
+    }
+
+
+def _trl008f_run_record(
+    result: BacktestResult, *, start: date, end: date, bars: Sequence[Bar]
+) -> dict:
+    metrics = asdict(compute_window_metrics(result, start_session=start, end_session=end))
+    metrics["net_pnl_usd"] = metrics["final_equity"] - metrics["starting_equity"]
+    metrics["gross_realized_pnl_usd"] = fsum(
+        trade.gross_pnl for trade in result.trades
+        if start.isoformat() <= trade.exit.fill_session[:10] <= end.isoformat()
+    )
+    metrics["net_realized_pnl_usd"] = fsum(
+        trade.net_pnl for trade in result.trades
+        if start.isoformat() <= trade.exit.fill_session[:10] <= end.isoformat()
+    )
+    metrics["expectancy_usd"] = metrics.pop("expectancy_usdt")
+    metrics["total_costs_usd"] = metrics.pop("total_costs_usdt")
+    distribution = _trade_distribution(result)
+    distribution = {
+        key.replace("_usdt", "_usd"): value for key, value in distribution.items()
+    }
+    return {
+        "metrics": metrics,
+        "diagnostics": {
+            "fill_count": len(result.fills),
+            "rejected_orders": [asdict(item) for item in result.rejected_orders],
+            "completed_trades": len(result.trades),
+            "open_quantity_at_end_eur": result.equity_curve[-1].quantity,
+            "total_costs_usd": result.total_costs,
+            "final_equity_usd": result.final_capital,
+        },
+        "trade_distribution": distribution,
+        "trade_duration": _trl008f_trade_duration(result, bars),
+        "trade_records": [asdict(trade) for trade in result.trades],
+    }
+
+
+def _trl008f_add_benchmark_differences(record: dict, buy_hold: dict) -> None:
+    record["return_difference_vs_buy_and_hold_pp"] = (
+        record["metrics"]["net_return_pct"] - buy_hold["metrics"]["net_return_pct"]
+    )
+    record["return_difference_vs_cash_pp"] = record["metrics"]["net_return_pct"]
+
+
+def _trl008f_development_gates(base: dict, stress: dict, benchmark_base: dict) -> dict:
+    gates = {
+        "at_least_30_completed_trades_in_both_cost_scenarios": (
+            base["trade_count"] >= 30 and stress["trade_count"] >= 30
+        ),
+        "positive_net_return_in_both_cost_scenarios": (
+            base["net_return_pct"] > 0 and stress["net_return_pct"] > 0
+        ),
+        "profit_factor_gt_1_in_both_cost_scenarios": (
+            base["profit_factor"] is not None and base["profit_factor"] > 1
+            and stress["profit_factor"] is not None and stress["profit_factor"] > 1
+        ),
+        "base_drawdown_below_base_buy_and_hold": (
+            base["max_drawdown_pct"] < benchmark_base["metrics"]["max_drawdown_pct"]
+        ),
+    }
+    gates["eligible_for_validation"] = all(gates.values())
+    return gates
+
+
+def _trl008f_choose_development_config(configurations: dict, benchmark_base: dict) -> tuple[str | None, dict]:
+    eligible = []
+    gates_by_config = {}
+    for config_id, config in configurations.items():
+        base = config["cost_scenarios"]["base"]["metrics"]
+        stress = config["cost_scenarios"]["stress_double_all_costs"]["metrics"]
+        gates = _trl008f_development_gates(base, stress, benchmark_base)
+        gates_by_config[config_id] = gates
+        if gates["eligible_for_validation"]:
+            eligible.append(config_id)
+    if not eligible:
+        return None, {
+            "eligible_config_ids": [], "selected_config_id": None,
+            "reason": "no configuration passed all predeclared development gates",
+            "gates_by_config": gates_by_config,
+        }
+    selected = sorted(
+        eligible,
+        key=lambda config_id: (
+            -configurations[config_id]["cost_scenarios"]["stress_double_all_costs"]["metrics"]["net_return_pct"],
+            configurations[config_id]["cost_scenarios"]["stress_double_all_costs"]["metrics"]["max_drawdown_pct"],
+            config_id,
+        ),
+    )[0]
+    return selected, {
+        "eligible_config_ids": sorted(eligible),
+        "selected_config_id": selected,
+        "reason": "highest stress-cost net return; ties resolved by lower stress drawdown, then config ID",
+        "gates_by_config": gates_by_config,
+    }
+
+
+def _trl008f_validation_gates(base: dict, stress: dict, benchmark_base: dict, benchmark_stress: dict) -> dict:
+    gates = {
+        "at_least_30_completed_trades_in_both_cost_scenarios": (
+            base["trade_count"] >= 30 and stress["trade_count"] >= 30
+        ),
+        "positive_net_return_in_both_cost_scenarios": (
+            base["net_return_pct"] > 0 and stress["net_return_pct"] > 0
+        ),
+        "profit_factor_gt_1_in_both_cost_scenarios": (
+            base["profit_factor"] is not None and base["profit_factor"] > 1
+            and stress["profit_factor"] is not None and stress["profit_factor"] > 1
+        ),
+        "drawdown_below_buy_and_hold_in_both_cost_scenarios": (
+            base["max_drawdown_pct"] < benchmark_base["metrics"]["max_drawdown_pct"]
+            and stress["max_drawdown_pct"] < benchmark_stress["metrics"]["max_drawdown_pct"]
+        ),
+    }
+    if not gates["at_least_30_completed_trades_in_both_cost_scenarios"]:
+        classification = "INCONCLUSIVE"
+    elif all(gates.values()):
+        classification = "CANDIDATA_PRELIMINARE"
+    else:
+        classification = "SCARTATA"
+    return {"gates": gates, "classification": classification}
+
+
+def run_trl008f(dataset_dir: str | Path) -> dict:
+    """Run the frozen local EURUSD development/validation cycle using the existing engine."""
+    initial_capital = 10_000.0
+    all_bars, annual_data = _trl008f_load_market_bars(dataset_dir)
+    dev_start, dev_end = TRL008F_WINDOWS["development"]
+    val_start, val_end = TRL008F_WINDOWS["validation"]
+
+    def in_window(bar: Bar, start: date, end: date) -> bool:
+        day = _bar_datetime(bar.session).date()
+        return start <= day <= end
+
+    dev_bars = tuple(bar for bar in all_bars if in_window(bar, dev_start, dev_end))
+    val_bars = tuple(bar for bar in all_bars if in_window(bar, val_start, val_end))
+    warmup_bars = tuple(bar for bar in all_bars if _bar_datetime(bar.session).date() < val_start)
+    if not dev_bars or not val_bars:
+        raise ValueError("TRL-008-F requires eligible EURUSD H1 bars in both frozen windows")
+
+    development_benchmarks = {}
+    for scenario, costs in TRL008F_COSTS.items():
+        result = run_buy_and_hold(
+            dev_bars, initial_capital=initial_capital, costs=costs,
+            constraints=TRL008F_CONSTRAINTS,
+        )
+        development_benchmarks[scenario] = _trl008f_run_record(
+            result, start=dev_start, end=dev_end, bars=dev_bars
+        )
+
+    development_experiments = {}
+    selected_for_validation = []
+    for experiment_id, configurations in TRL008F_CONFIGS.items():
+        config_records = {}
+        for frozen in configurations:
+            config_id = frozen["config_id"]
+            policy = make_exp_strategy_policy(experiment_id, frozen["parameters"])
+            cost_records = {}
+            for scenario, costs in TRL008F_COSTS.items():
+                result = run_backtest(
+                    dev_bars, initial_capital=initial_capital, costs=costs,
+                    constraints=TRL008F_CONSTRAINTS, signal_policy=policy,
+                    expected_interval_seconds=3600,
+                )
+                record = _trl008f_run_record(
+                    result, start=dev_start, end=dev_end, bars=dev_bars
+                )
+                _trl008f_add_benchmark_differences(record, development_benchmarks[scenario])
+                cost_records[scenario] = record
+            config_records[config_id] = {
+                "parameters": frozen["parameters"],
+                "cost_scenarios": cost_records,
+            }
+        selected_id, decision = _trl008f_choose_development_config(
+            config_records, development_benchmarks["base"]
+        )
+        if selected_id is not None:
+            selected_for_validation.append({"experiment_id": experiment_id, "config_id": selected_id})
+        development_experiments[experiment_id] = {
+            "configurations": config_records,
+            "development_selection": decision,
+        }
+
+    validation_benchmarks = {}
+    for scenario, costs in TRL008F_COSTS.items():
+        result = run_buy_and_hold(
+            val_bars, initial_capital=initial_capital, costs=costs,
+            constraints=TRL008F_CONSTRAINTS,
+        )
+        validation_benchmarks[scenario] = _trl008f_run_record(
+            result, start=val_start, end=val_end, bars=val_bars
+        )
+
+    validation_experiments = {}
+    for item in selected_for_validation:
+        experiment_id, config_id = item["experiment_id"], item["config_id"]
+        frozen = next(
+            config for config in TRL008F_CONFIGS[experiment_id]
+            if config["config_id"] == config_id
+        )
+        policy = make_exp_strategy_policy(experiment_id, frozen["parameters"])
+        cost_records = {}
+        for scenario, costs in TRL008F_COSTS.items():
+            result = run_backtest(
+                val_bars, initial_capital=initial_capital, costs=costs,
+                constraints=TRL008F_CONSTRAINTS, signal_policy=policy,
+                signal_history=warmup_bars, expected_interval_seconds=3600,
+            )
+            record = _trl008f_run_record(
+                result, start=val_start, end=val_end, bars=val_bars
+            )
+            _trl008f_add_benchmark_differences(record, validation_benchmarks[scenario])
+            cost_records[scenario] = record
+        decision = _trl008f_validation_gates(
+            cost_records["base"]["metrics"],
+            cost_records["stress_double_all_costs"]["metrics"],
+            validation_benchmarks["base"]["metrics"],
+            validation_benchmarks["stress_double_all_costs"]["metrics"],
+        )
+        development_config = development_experiments[experiment_id]["configurations"][config_id]
+        stability = {}
+        for scenario in TRL008F_COSTS:
+            development_metrics = development_config["cost_scenarios"][scenario]["metrics"]
+            validation_metrics = cost_records[scenario]["metrics"]
+            stability[scenario] = {
+                "net_return_change_validation_minus_development_pp": (
+                    validation_metrics["net_return_pct"] - development_metrics["net_return_pct"]
+                ),
+                "trade_count_development": development_metrics["trade_count"],
+                "trade_count_validation": validation_metrics["trade_count"],
+                "top_1_winner_share_validation_pct": cost_records[scenario]["trade_distribution"]["top_1_winner_share_pct"],
+                "top_3_winner_share_validation_pct": cost_records[scenario]["trade_distribution"]["top_3_winner_share_pct"],
+            }
+        validation_experiments[experiment_id] = {
+            "config_id": config_id,
+            "parameters": frozen["parameters"],
+            "cost_scenarios": cost_records,
+            "validation_decision": decision,
+            "stability_vs_development": stability,
+        }
+
+    return {
+        "order": "TRL-008-F",
+        "phase": "complete_development_and_validation",
+        "market": "EURUSD, fully-funded long-only research model",
+        "timeframe": "1h UTC; complete H1 aggregated from HistData M1 Bid",
+        "initial_capital_usd": initial_capital,
+        "quantity_constraints_eur": asdict(TRL008F_CONSTRAINTS),
+        "cost_scenarios": {name: asdict(model) for name, model in TRL008F_COSTS.items()},
+        "cash_reference_usd": {
+            "initial_capital_usd": initial_capital,
+            "final_equity_usd": initial_capital,
+            "net_return_pct": 0.0,
+            "max_drawdown_pct": 0.0,
+            "total_costs_usd": 0.0,
+            "trade_count": 0,
+        },
+        "windows": {name: {"start": bounds[0].isoformat(), "end": bounds[1].isoformat()} for name, bounds in TRL008F_WINDOWS.items()},
+        "data": {
+            "source": "HistData EURUSD M1 Bid; fixed EST UTC-05:00 converted to UTC",
+            "annual_archives": annual_data,
+            "development_eligible_h1_bars": len(dev_bars),
+            "validation_eligible_h1_bars": len(val_bars),
+            "weekly_session_reference": "Sunday 17:00 through Friday 17:00 America/New_York; quote bars outside retained in source audit but not eligible for signals/fills",
+        },
+        "development": {
+            "strategy_configurations_tested": sum(len(items) for items in TRL008F_CONFIGS.values()),
+            "strategy_runs": 2 * sum(len(items) for items in TRL008F_CONFIGS.values()),
+            "benchmarks": development_benchmarks,
+            "experiments": development_experiments,
+            "selected_for_validation": selected_for_validation,
+        },
+        "validation": {
+            "opened": bool(selected_for_validation),
+            "strategy_runs": 2 * len(selected_for_validation),
+            "benchmarks": validation_benchmarks,
+            "experiments": validation_experiments,
+        },
+        "final_test_2024_2025_opened": False,
+        "paper_trading_started": False,
+        "histdata_py_sha256": _sha256_file(Path(__file__).with_name("histdata.py")),
+        "engine_sha256": _sha256_file(Path(__file__)),
+    }
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Run deterministic BTCUSDT daily and frozen H4 research with the existing engine.")
+    parser = argparse.ArgumentParser(description="Run deterministic research with the existing engine.")
     parser.add_argument("--dataset-dir", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--experiment", choices=("EXP-001", "TRL-003", "TRL-004", "TRL-005"), default="EXP-001")
-    parser.add_argument("--phase", choices=("development", "validation"), default="development")
+    parser.add_argument("--experiment", choices=("EXP-001", "TRL-003", "TRL-004", "TRL-005", "TRL-008-F"), default="EXP-001")
+    parser.add_argument("--phase", choices=("development", "validation", "complete"), default="development")
     parser.add_argument("--development-results")
     args = parser.parse_args()
     if args.experiment == "EXP-001":
@@ -1591,10 +2155,14 @@ def main():
         if args.phase != "development" or args.development_results:
             parser.error("--phase and --development-results apply only to TRL-005")
         result = run_trl004(args.dataset_dir)
-    else:
+    elif args.experiment == "TRL-005":
         result = run_trl005(
             args.dataset_dir, phase=args.phase, development_result_path=args.development_results
         )
+    else:
+        if args.phase != "complete" or args.development_results:
+            parser.error("TRL-008-F requires --phase complete and does not accept --development-results")
+        result = run_trl008f(args.dataset_dir)
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
