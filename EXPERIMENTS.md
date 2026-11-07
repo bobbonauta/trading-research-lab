@@ -537,3 +537,29 @@ Il calendario esistente usa domenica 17:00–venerdì 17:00 `America/New_York` c
 - La validazione, se selezionata, si avvia solo dopo il commit dello sviluppo: `python -B backtest.py --experiment TRL-009 --phase validation --dataset-dir data/histdata/EURUSD/M1 --development-results data/histdata/EURUSD/TRL-009-development.json --output data/histdata/EURUSD/TRL-009-validation.json`.
 - Controlli tecnici sintetici aggiunti al solo `test_backtest.py`: short, costi e funding, limite nozionale, fill di stop/target e gap, priorità stop, retention/reset della storia, orari e DST, regole EXP-010/011/012, warm-up causale e gate di selezione. Questi controlli non sono rendimenti di mercato.
 - I diritti di redistribuzione HistData e dei risultati derivati non sono stati accertati. Dataset e JSON restano esclusi da Git; nessun push sarà eseguito con contenuti o commit che li includono. Nessun conto, demo, paper trading, servizio, 2023 o test finale è autorizzato da questo ciclo.
+
+
+### Esito sviluppo e selezione TRL-009 — 2026-11-07
+
+- Protocollo, motore e test congelati prima dei risultati nel commit locale 44c8255476866b955de03c5397ac592e225d893a. Suite: 65/65 test superati. Hash motore: 705b204284e2b1dd72b652e3904238f6f8bc9f994c7f4610112964e449bb1445; hash parser histdata.py: d8ed15036273d7afd1f47dd81b4d8da2a209a290d5052072e37d0500faf2a681.
+- Comando congelato: python -B backtest.py --experiment TRL-009 --phase development --dataset-dir data/histdata/EURUSD/M1 --output data/histdata/EURUSD/TRL-009-development.json. Il primo avvio ha completato il calcolo ma Windows ha negato la scrittura finale del JSON; lo stesso comando e gli stessi input congelati sono stati rieseguiti per salvare l'artefatto. JSON locale ignorato da Git: 3.207.942 byte, SHA-256 5613da02574b67028d12fcb85f88654fc48206285f5343756adef783cd1ef492. Gli hash motore e parser nel risultato corrispondono ai file congelati.
+- Dati effettivamente aperti: soltanto 2018–2020, 17.577 barre H1 eleggibili; 6 configurazioni, 12 corse strategiche (base/stress) e 4 confronti benchmark. I flag nel risultato confermano che 2021–2022, 2023 e 2024–2025 non sono stati aperti.
+  | Anno | Archivio usato | Byte | SHA-256 |
+  |---|---|---:|---|
+  | 2018 | HISTDATA_COM_MT_EURUSD_M12018.zip | 3.537.629 | 5a4a822a9b6df1658b721524ed7b22a8fd4d2726d2baa066876eb9194fb2fe3c |
+  | 2019 | HISTDATA_COM_MT_EURUSD_M12019.zip | 3.223.957 | 879429a0fd3009f914239addd1468dad1648a5c9bac2d8990aaf76ed215d3669 |
+  | 2020 | HISTDATA_COM_ASCII_EURUSD_M12020.zip | 3.420.002 | 38efbafce27f0e15df0006cc413cc02a68a18cada4f3b99e9afd42e17dd2ff2c |
+- Risultati storici di sviluppo: capitale USD 10.000; rendimenti non annualizzati. Costi base/stress sono assunzioni congelate, non quotazioni storiche. DD indica drawdown massimo.
+  | Configurazione | Rendimento netto % B/S | DD massimo % B/S | Trade B/S | PF B/S | Win rate % B/S | Expectancy USD/trade B/S | Costi USD B/S |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | EXP-010 A | 0.000 / 0.000 | 0.000 / 0.000 | 0 / 0 | n.d. / n.d. | n.d. / n.d. | n.d. / n.d. | 0.00 / 0.00 |
+  | EXP-010 B | 0.000 / 0.000 | 0.000 / 0.000 | 0 / 0 | n.d. / n.d. | n.d. / n.d. | n.d. / n.d. | 0.00 / 0.00 |
+  | EXP-011 LONDON | -3.932 / -7.247 | 4.190 / 7.402 | 361 / 361 | 0.653 / 0.446 | 39.06 / 31.58 | -1.09 / -2.01 | 338.38 / 652.15 |
+  | EXP-011 NEW_YORK | -9.511 / -14.046 | 9.530 / 14.057 | 532 / 532 | 0.555 / 0.408 | 40.04 / 34.02 | -1.79 / -2.64 | 482.94 / 944.45 |
+  | EXP-012 SHOCK_2 | -2.021 / -3.725 | 2.497 / 4.160 | 194 / 197 | 0.688 / 0.485 | 55.67 / 52.79 | -1.04 / -1.89 | 179.19 / 360.47 |
+  | EXP-012 SHOCK_3 | -1.453 / -2.080 | 1.664 / 2.282 | 65 / 66 | 0.489 / 0.358 | 38.46 / 33.33 | -2.24 / -3.15 | 64.18 / 129.43 |
+- Benchmark direzionali al 50% dell'equity: long EURUSD base +0.8116% (DD 7.4197%, costi USD 0.92), stress +0.8024% (DD 7.4204%, costi USD 1.84). Short EURUSD base -8.0355% (DD 9.6037%, costi USD 721.47), stress -15.2503% (DD 15.8148%, costi USD 1,442.95); costi short comprensivi del finanziamento ipotizzato al 5%/10% annuo.
+- Risultati direzionali netti in USD (P&L e trade): EXP-010 A/B non hanno generato ingressi. LONDON: long -268.82 (195) base, -446.29 (195) stress; short -124.38 (166), -278.43 (166). NEW_YORK: long -526.95 (248), -732.54 (248); short -424.20 (284), -672.03 (284). SHOCK_2: long -116.81 (91), -194.43 (91); short -85.29 (103), -178.03 (106). SHOCK_3: long -82.60 (29), -99.48 (29); short -62.67 (36), -108.52 (37). Finanziamento short delle quattro configurazioni operative, base/stress: USD 9.25/17.81, 16.27/31.81, 13.43/23.43, 7.14/13.51.
+- Concentrazione dei trade vincenti, quota top-1/top-3 in % base/stress: LONDON 5.18/11.76 e 6.39/14.45; NEW_YORK 3.20/8.58 e 3.41/8.85; SHOCK_2 4.73/11.93 e 5.77/14.46; SHOCK_3 15.17/31.35 e 17.46/35.53. Queste statistiche riguardano solo lo sviluppo; EXP-010 è n.d. e nessun valore dimostra stabilità.
+- Gate e decisione: tutte le 12 riconciliazioni contabili/tecniche passano; i trade sono chiusi. La massima esposizione osservata a chiusura è 0.5017x, sotto il limite operativo 1x. Nessuna configurazione supera i gate: EXP-010 A/B non raggiungono 30 trade; le altre hanno rendimento netto negativo e PF <1 in entrambi gli scenari; NEW_YORK fallisce anche il gate drawdown. selected_for_validation è vuoto. La validazione non è stata avviata e i file 2021–2022 sono rimasti chiusi.
+- Esito: nessun candidato selezionato. I risultati sono backtest storici in-sample; non dimostrano né escludono un vantaggio fuori campione. Nessuna ottimizzazione dei parametri, paper trading o test finale. I diritti di redistribuzione HistData e dei derivati restano non verificati; dati grezzi e JSON non sono stati aggiunti a GitHub e non è stato eseguito push.
