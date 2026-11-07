@@ -141,6 +141,26 @@ class BacktestTests(unittest.TestCase):
         self.assertAlmostEqual(result.trades[0].net_pnl, 6.93, places=8)
         self.assertAlmostEqual(result.final_capital, 10_006.93, places=7)
 
+    def test_fully_funded_long_reconciliation_allows_liquidation_costs_over_gross_notional(self):
+        bars = make_fx_bars([(1.25, 1.2505, 1.2495, 1.25)] * 3)
+        costs = ForexCostModel(1.0, 0.3, 3.50)
+
+        def policy(history, position, bars_held):
+            if history[-1].session == bars[0].session and not position:
+                return SignalDecision("BUY", "exp007_channel_breakout")
+            return None
+
+        result = run_backtest(
+            bars, initial_capital=10_001.35, costs=costs,
+            constraints=QuantityConstraints(1000, 1000), signal_policy=policy,
+            expected_interval_seconds=3600,
+        )
+        reconciliation = _trl009_accounting_reconciliation(result, bars)
+        self.assertGreater(reconciliation["maximum_mark_to_market_exposure_fraction"], 1.0)
+        self.assertTrue(reconciliation["checks"]["cash_balance_never_negative"])
+        self.assertTrue(reconciliation["checks"]["short_exposure_within_1_to_1"])
+        self.assertTrue(reconciliation["passed"])
+
     def test_short_accounting_caps_notional_and_charges_elapsed_financing(self):
         bars = make_fx_bars((
             (1.1000, 1.1010, 1.0990, 1.1000),

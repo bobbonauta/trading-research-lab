@@ -2674,6 +2674,7 @@ def _trl009_accounting_reconciliation(result: BacktestResult, bars: Sequence[Bar
         for point in result.equity_curve
         if point.session in closes and point.equity > 0
     ]
+    has_short_exposure = any(point.quantity < 0 for point in result.equity_curve)
     checks = {
         "every_trade_pnl_and_costs_reconcile": all(trade_checks),
         "fills_pair_with_completed_trades": len(result.fills) == 2 * len(result.trades),
@@ -2684,7 +2685,10 @@ def _trl009_accounting_reconciliation(result: BacktestResult, bars: Sequence[Bar
         ),
         "total_costs_reconcile_including_financing": close_enough(result.total_costs, fill_costs + financing),
         "equity_never_negative": all(point.equity >= -1e-7 for point in result.equity_curve),
-        "mark_to_market_exposure_within_1_to_1": max(observed_leverage, default=0.0) <= 1.0 + 1e-9,
+        "cash_balance_never_negative": all(point.cash >= -1e-7 for point in result.equity_curve),
+        "short_exposure_within_1_to_1": (
+            not has_short_exposure or max(observed_leverage, default=0.0) <= 1.0 + 1e-9
+        ),
     }
     return {
         "checks": checks,
