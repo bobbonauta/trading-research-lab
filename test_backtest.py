@@ -309,7 +309,7 @@ class BacktestTests(unittest.TestCase):
         run_backtest(
             bars, initial_capital=10_000, costs=ForexCostModel(0, 0, 0),
             signal_policy=policy, expected_interval_seconds=3600,
-            preserve_history_gap=_trl009_weekly_history_gap,
+            known_market_closure=_trl009_weekly_history_gap,
             signal_history_limit=256,
         )
         self.assertEqual(len(histories[1]), 2)
@@ -330,6 +330,24 @@ class BacktestTests(unittest.TestCase):
             for index in range(len(bars) - 1):
                 decision = policy(bars[: index + 1], None, 0)
             self.assertIsNone(decision)
+
+    def test_exp010_recursive_indicators_keep_warmup_across_nonweekly_gap(self):
+        bars = list(make_fx_bars([(1.1000, 1.1005, 1.0995, 1.1000)] * 250))
+        gap_index = 150
+        for index in range(gap_index, len(bars)):
+            bar = bars[index]
+            stamp = datetime.fromisoformat(bar.session.replace("Z", "+00:00")) + timedelta(hours=1)
+            bars[index] = Bar(
+                stamp.isoformat().replace("+00:00", "Z"),
+                bar.open, bar.high, bar.low, bar.close, bar.quote_volume, bar.close_time,
+            )
+        policy = make_trl009_policy("EXP-010", {"management": "A"})
+        for index in range(len(bars)):
+            policy(bars[: index + 1], None, 0)
+        diagnostics = policy.indicator_diagnostics()
+        self.assertEqual(diagnostics["signal_eligible_bars"], 250)
+        self.assertEqual(diagnostics["ema200_ready"], 51)
+        self.assertEqual(diagnostics["macd_main_and_signal_ready"], 217)
 
     def test_exp011_london_range_breakout_uses_completed_local_hours(self):
         start = datetime(2020, 1, 6, tzinfo=timezone.utc)
@@ -392,7 +410,7 @@ class BacktestTests(unittest.TestCase):
         )
         self.assertEqual(history_sizes, [301])
 
-    def test_gap_cancels_pending_order_and_resets_signal_history(self):
+    def test_gap_cancels_pending_order_and_preserves_observed_signal_history(self):
         bars = (
             Bar("2020-01-01T00:00:00Z", 1.1, 1.101, 1.099, 1.1, close_time="2020-01-01T01:00:00Z"),
             Bar("2020-01-01T02:00:00Z", 1.1, 1.101, 1.099, 1.1, close_time="2020-01-01T03:00:00Z"),
@@ -414,7 +432,59 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual(result.fills, ())
         self.assertEqual(len(result.rejected_orders), 1)
         self.assertEqual(result.rejected_orders[0].detail, "cancelled_due_to_noncontiguous_bar")
-        self.assertEqual(observed_histories, [(bars[0].session,), (bars[1].session,)])
+        self.assertEqual(observed_histories, [
+            (bars[0].session,),
+            (bars[0].session, bars[1].session),
+        ])
+
+    def test_open_position_is_liquidated_at_first_observed_open_after_unknown_gap(self):
+        bars = (
+            Bar("2020-01-06T14:00:00Z", 1.1000, 1.1010, 1.0990, 1.1000),
+            Bar("2020-01-06T15:00:00Z", 1.1000, 1.1010, 1.0990, 1.1000),
+            Bar("2020-01-06T17:00:00Z", 1.1010, 1.1020, 1.1000, 1.1010),
+            Bar("2020-01-06T18:00:00Z", 1.1010, 1.1020, 1.1000, 1.1010),
+        )
+
+        def policy(history, in_position, bars_held):
+            if not in_position and history[-1].session == bars[0].session:
+                return SignalDecision("BUY", "exp007_channel_breakout")
+            return None
+
+        result = run_backtest(
+            bars, initial_capital=10_000, costs=ForexCostModel(0, 0, 0),
+            constraints=QuantityConstraints(1000, 1000), signal_policy=policy,
+            expected_interval_seconds=3600,
+            known_market_closure=_trl009_weekly_history_gap,
+            liquidate_on_unobserved_gap=True,
+        )
+        self.assertEqual(len(result.trades), 1)
+        self.assertEqual(result.trades[0].exit.reason, "data_gap_liquidation")
+        self.assertEqual(result.trades[0].exit.fill_session, bars[2].session)
+        self.assertEqual(result.trades[0].exit.reference_price, bars[2].open)
+        self.assertEqual(result.equity_curve[-1].quantity, 0)
+
+    def test_open_position_is_not_gap_liquidated_across_known_fx_weekend(self):
+        bars = (
+            Bar("2020-01-03T20:00:00Z", 1.1000, 1.1010, 1.0990, 1.1000),
+            Bar("2020-01-03T21:00:00Z", 1.1000, 1.1010, 1.0990, 1.1000),
+            Bar("2020-01-05T22:00:00Z", 1.1010, 1.1020, 1.1000, 1.1010),
+        )
+
+        def policy(history, in_position, bars_held):
+            if not in_position and history[-1].session == bars[0].session:
+                return SignalDecision("BUY", "exp007_channel_breakout")
+            return None
+
+        result = run_backtest(
+            bars, initial_capital=10_000, costs=ForexCostModel(0, 0, 0),
+            constraints=QuantityConstraints(1000, 1000), signal_policy=policy,
+            expected_interval_seconds=3600,
+            known_market_closure=_trl009_weekly_history_gap,
+            liquidate_on_unobserved_gap=True,
+        )
+        self.assertEqual(len(result.trades), 1)
+        self.assertEqual(result.trades[0].exit.reason, "end_of_test")
+        self.assertNotIn("data_gap_liquidation", [fill.reason for fill in result.fills])
 
     def test_exp007_exp008_and_exp009_emit_their_frozen_signal_rules(self):
         start = datetime(2020, 1, 1, tzinfo=timezone.utc)

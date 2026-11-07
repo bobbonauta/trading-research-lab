@@ -21,7 +21,7 @@ from histdata import aggregate_histdata_m1, load_histdata_m1_year_from_zip
 FAST_PERIOD = 20
 SLOW_PERIOD = 100
 Side = Literal["BUY", "SELL"]
-Reason = Literal["sma_cross", "end_of_test", "benchmark", "exp002_channel_breakout", "exp002_channel_exit", "exp003_rsi_entry", "exp003_rsi_exit", "exp003_time_stop", "exp004_volatility_shock", "exp004_time_stop", "exp005_compression_breakout", "exp005_trailing_exit", "exp005_time_stop", "exp006_capitulation_entry", "exp006_reversion_exit", "exp006_time_stop", "exp007_channel_breakout", "exp007_channel_exit", "exp007_time_stop", "exp008_rsi_entry", "exp008_rsi_exit", "exp008_time_stop", "exp009_compression_breakout", "exp009_channel_exit", "exp009_time_stop", "exp010_long_strong", "exp010_long_weak", "exp010_short_strong", "exp010_short_weak", "exp010_opposite_signal_exit", "exp010_stop_loss", "exp010_take_profit", "exp010_time_exit", "exp011_london_breakout", "exp011_ny_breakout", "exp011_time_exit", "exp011_stop_loss", "exp012_shock_reversal", "exp012_stop_loss", "exp012_midpoint_target", "exp012_time_exit", "margin_liquidation", "trl009_static_benchmark"]
+Reason = Literal["sma_cross", "end_of_test", "benchmark", "data_gap_liquidation", "exp002_channel_breakout", "exp002_channel_exit", "exp003_rsi_entry", "exp003_rsi_exit", "exp003_time_stop", "exp004_volatility_shock", "exp004_time_stop", "exp005_compression_breakout", "exp005_trailing_exit", "exp005_time_stop", "exp006_capitulation_entry", "exp006_reversion_exit", "exp006_time_stop", "exp007_channel_breakout", "exp007_channel_exit", "exp007_time_stop", "exp008_rsi_entry", "exp008_rsi_exit", "exp008_time_stop", "exp009_compression_breakout", "exp009_channel_exit", "exp009_time_stop", "exp010_long_strong", "exp010_long_weak", "exp010_short_strong", "exp010_short_weak", "exp010_opposite_signal_exit", "exp010_stop_loss", "exp010_take_profit", "exp010_time_exit", "exp011_london_breakout", "exp011_ny_breakout", "exp011_time_exit", "exp011_stop_loss", "exp012_shock_reversal", "exp012_stop_loss", "exp012_midpoint_target", "exp012_time_exit", "margin_liquidation", "trl009_static_benchmark"]
 DecisionAction = Literal["BUY", "SELL", "EXIT", "HOLD"]
 TIMESTAMP_SWITCH_DATE = date(2025, 1, 1)
 DEFAULT_START = date(2018, 1, 1)
@@ -621,7 +621,8 @@ def run_backtest(
     signal_policy: SignalPolicy | None = None,
     signal_history: Sequence[Bar] = (),
     expected_interval_seconds: int | None = None,
-    preserve_history_gap: Callable[[datetime, datetime], bool] | None = None,
+    known_market_closure: Callable[[datetime, datetime], bool] | None = None,
+    liquidate_on_unobserved_gap: bool = False,
     signal_history_limit: int | None = None,
     allow_short: bool = False,
     risk_fraction: float | None = None,
@@ -635,8 +636,12 @@ def run_backtest(
             raise ValueError("expected_interval_seconds must be a positive integer")
         if signal_policy is None:
             raise ValueError("gap-aware execution requires an explicit signal_policy")
-    if preserve_history_gap is not None and expected_interval_seconds is None:
-        raise ValueError("preserve_history_gap requires gap-aware execution")
+    if known_market_closure is not None and expected_interval_seconds is None:
+        raise ValueError("known_market_closure requires gap-aware execution")
+    if liquidate_on_unobserved_gap and (
+        expected_interval_seconds is None or not isinstance(costs, ForexCostModel)
+    ):
+        raise ValueError("gap liquidation requires gap-aware Forex execution")
     if signal_history_limit is not None and (
         type(signal_history_limit) is not int or signal_history_limit <= 0
     ):
@@ -667,17 +672,6 @@ def run_backtest(
     fills, rejected, trades, curve = [], [], [], []
     closes = [float(bar.close) for bar in data]
     full_prefix = prefix
-    if expected_interval_seconds is not None and prefix and signal_history_limit is None:
-        suffix_start = len(prefix) - 1
-        while suffix_start > 0:
-            elapsed = (
-                _bar_datetime(prefix[suffix_start].session)
-                - _bar_datetime(prefix[suffix_start - 1].session)
-            ).total_seconds()
-            if elapsed != expected_interval_seconds:
-                break
-            suffix_start -= 1
-        prefix = prefix[suffix_start:]
     signal_buffer = list(prefix[-signal_history_limit:] if signal_history_limit else prefix)
     previous_bar = full_prefix[-1] if full_prefix else None
     position_stop: float | None = None
@@ -842,9 +836,14 @@ def run_backtest(
                         )
                     )
                     pending = None
-                preserve = preserve_history_gap(previous_time, current_time) if preserve_history_gap else False
-                if not preserve:
-                    signal_buffer = []
+                known_closure = (
+                    known_market_closure(previous_time, current_time)
+                    if known_market_closure is not None else False
+                )
+                if liquidate_on_unobserved_gap and qty != 0 and not known_closure:
+                    close_position(
+                        float(bar.open), bar.session, None, "data_gap_liquidation",
+                    )
         if pending is not None:
             decision, signal = pending
             if qty == 0 and decision.action in ("BUY", "SELL"):
@@ -987,7 +986,7 @@ def _mean_quote_volume(bars: Sequence[Bar]) -> float | None:
 
 
 def _trl009_weekly_history_gap(previous: datetime, current: datetime) -> bool:
-    """Retain indicator state only across the ordinary Friday-to-Sunday FX closure."""
+    """Recognize the ordinary Friday-to-Sunday FX closure for position handling."""
     new_york = ZoneInfo("America/New_York")
     prior_local, current_local = previous.astimezone(new_york), current.astimezone(new_york)
     elapsed = (current - previous).total_seconds()
@@ -998,18 +997,9 @@ def _trl009_weekly_history_gap(previous: datetime, current: datetime) -> bool:
     )
 
 
-def _trl009_contiguous_suffix(history: Sequence[Bar]) -> tuple[Bar, ...]:
-    if not history:
-        return ()
-    start = len(history) - 1
-    while start > 0:
-        previous = _bar_datetime(history[start - 1].session)
-        current = _bar_datetime(history[start].session)
-        if (current - previous).total_seconds() == 3600 or _trl009_weekly_history_gap(previous, current):
-            start -= 1
-        else:
-            break
-    return tuple(history[start:])
+def _trl009_observed_history(history: Sequence[Bar]) -> tuple[Bar, ...]:
+    """Return observed H1 bars in order without filling or compressing timestamps."""
+    return tuple(history)
 
 
 def make_trl009_policy(experiment_id: str, parameters: dict, *, spread_pips: float = 1.0) -> SignalPolicy:
@@ -1027,6 +1017,14 @@ def make_trl009_policy(experiment_id: str, parameters: dict, *, spread_pips: flo
                 "seed": {period: [] for period in (12, 21, 26, 81, 200)},
                 "macd_main": None, "macd_signal": None, "macd_signal_seed": [],
                 "stoch_raw": [], "stoch_main": [], "latest": None,
+                "indicator_counts": {
+                    "signal_eligible_bars": 0, "ema21_ema81_ready": 0,
+                    "ema200_ready": 0, "macd_main_and_signal_ready": 0,
+                    "stochastic_main_ready": 0, "stochastic_signal_ready": 0,
+                    "atr14_ready": 0, "ema_cross_up": 0, "ema_cross_down": 0,
+                    "macd_cross_up": 0, "macd_cross_down": 0,
+                    "composite_buy": 0, "composite_sell": 0,
+                },
             }
 
         def update_ema(ema_state: dict, seed_state: dict, period: int, value: float) -> float | None:
@@ -1068,10 +1066,6 @@ def make_trl009_policy(experiment_id: str, parameters: dict, *, spread_pips: flo
                 last_time = state["last_time"]
                 if last_time is not None and current_time <= last_time:
                     continue
-                if last_time is not None:
-                    elapsed = (current_time - last_time).total_seconds()
-                    if elapsed != 3600 and not _trl009_weekly_history_gap(last_time, current_time):
-                        state = new_state()
                 bars = state["bars"]
                 prior = bars[-1] if bars else None
                 previous_ema21, previous_ema81 = state["ema"][21], state["ema"][81]
@@ -1138,6 +1132,20 @@ def make_trl009_policy(experiment_id: str, parameters: dict, *, spread_pips: flo
                 )
                 buy = ema_up and macd_up and stoch_main is not None and stoch_main >= 80.0
                 sell = ema_down and macd_down and stoch_main is not None and stoch_main <= 20.0
+                counts = state["indicator_counts"]
+                counts["signal_eligible_bars"] += 1
+                counts["ema21_ema81_ready"] += int(ema21 is not None and ema81 is not None)
+                counts["ema200_ready"] += int(ema200 is not None)
+                counts["macd_main_and_signal_ready"] += int(macd_main is not None and macd_signal is not None)
+                counts["stochastic_main_ready"] += int(stoch_main is not None)
+                counts["stochastic_signal_ready"] += int(stoch_signal is not None)
+                counts["atr14_ready"] += int(atr is not None)
+                counts["ema_cross_up"] += int(ema_up)
+                counts["ema_cross_down"] += int(ema_down)
+                counts["macd_cross_up"] += int(macd_up)
+                counts["macd_cross_down"] += int(macd_down)
+                counts["composite_buy"] += int(buy)
+                counts["composite_sell"] += int(sell)
                 state["bars"].append(bar)
                 if len(state["bars"]) > 16:
                     del state["bars"][:-16]
@@ -1184,6 +1192,11 @@ def make_trl009_policy(experiment_id: str, parameters: dict, *, spread_pips: flo
                     stop_reason="exp010_stop_loss", target_reason="exp010_take_profit",
                 )
             return None
+
+        def indicator_diagnostics() -> dict:
+            return dict(state["indicator_counts"]) if state is not None else {}
+
+        setattr(policy, "indicator_diagnostics", indicator_diagnostics)
         return policy
 
     if experiment_id == "EXP-011":
@@ -1213,7 +1226,7 @@ def make_trl009_policy(experiment_id: str, parameters: dict, *, spread_pips: flo
                 active_date = None
             if session_date in attempted_dates or local.hour not in (8, 9, 10):
                 return None
-            bars = _trl009_contiguous_suffix(history)
+            bars = _trl009_observed_history(history)
             selected = []
             for item in bars:
                 item_time = _bar_datetime(item.session)
@@ -1265,7 +1278,7 @@ def make_trl009_policy(experiment_id: str, parameters: dict, *, spread_pips: flo
                 if bars_held >= 12:
                     return SignalDecision("EXIT", "exp012_time_exit")
                 return None
-            bars = _trl009_contiguous_suffix(history)
+            bars = _trl009_observed_history(history)
             if len(bars) < 50:
                 return None
             true_ranges = [
@@ -2416,6 +2429,10 @@ def _trl008f_load_market_bars(
         archive_path = root / f"HISTDATA_COM_{fmt}_EURUSD_M1{year}.zip"
         m1_bars = load_histdata_m1_year_from_zip(archive_path, year=year)
         h1_bars = aggregate_histdata_m1(m1_bars, hours=1)
+        m1_counts_by_hour: dict[datetime, int] = {}
+        for minute_bar in m1_bars:
+            hour = minute_bar.timestamp_utc.replace(minute=0)
+            m1_counts_by_hour[hour] = m1_counts_by_hour.get(hour, 0) + 1
         year_bars = tuple(
             Bar(
                 _format_utc_timestamp(bar.timestamp_utc),
@@ -2427,14 +2444,20 @@ def _trl008f_load_market_bars(
         tradable = tuple(
             bar for bar in year_bars if _trl008f_is_tradable(_bar_datetime(bar.session))
         )
+        eligible_m1_counts = [
+            m1_counts_by_hour[_bar_datetime(bar.session)] for bar in tradable
+        ]
         annual[str(year)] = {
             "archive": archive_path.name,
             "archive_bytes": archive_path.stat().st_size,
             "archive_sha256": _sha256_file(archive_path),
             "m1_unique_rows": len(m1_bars),
-            "complete_utc_h1_bars": len(year_bars),
+            "boundary_verified_utc_h1_bars": len(year_bars),
             "h1_bars_outside_weekly_session": len(year_bars) - len(tradable),
             "eligible_h1_bars": len(tradable),
+            "eligible_h1_bars_with_60_unique_m1_rows": sum(count == 60 for count in eligible_m1_counts),
+            "eligible_h1_bars_with_interior_m1_gaps": sum(count < 60 for count in eligible_m1_counts),
+            "minimum_unique_m1_rows_in_eligible_h1": min(eligible_m1_counts, default=0),
             "first_m1_utc": _format_utc_timestamp(m1_bars[0].timestamp_utc),
             "last_m1_utc": _format_utc_timestamp(m1_bars[-1].timestamp_utc),
         }
@@ -2497,9 +2520,13 @@ def _trl008f_run_record(
             "fill_count": len(result.fills),
             "rejected_orders": [asdict(item) for item in result.rejected_orders],
             "completed_trades": len(result.trades),
+            "data_gap_liquidations": sum(
+                trade.exit.reason == "data_gap_liquidation" for trade in result.trades
+            ),
             "open_quantity_at_end_eur": result.equity_curve[-1].quantity,
             "total_costs_usd": result.total_costs,
             "final_equity_usd": result.final_capital,
+            "accounting_reconciliation": _trl009_accounting_reconciliation(result, bars),
         },
         "trade_distribution": distribution,
         "trade_duration": _trl008f_trade_duration(result, bars),
@@ -2842,12 +2869,18 @@ def run_trl009_development(dataset_dir: str | Path, *, initial_capital: float = 
         }
         for scenario, costs in TRL009_COSTS.items()
     }
+    if any(
+        not record["diagnostics"]["accounting_reconciliation"]["passed"]
+        for scenario in benchmarks.values() for record in scenario.values()
+    ):
+        raise ArithmeticError("TRL-009 development benchmark accounting failed")
     experiments = {}
     for experiment_id, configurations in TRL009_CONFIGS.items():
         config_records = {}
         for frozen in configurations:
             config_id = frozen["config_id"]
             scenario_records = {}
+            indicator_availability = None
             for scenario, costs in TRL009_COSTS.items():
                 policy = make_trl009_policy(
                     experiment_id, frozen["parameters"], spread_pips=costs.spread_total_pips
@@ -2856,7 +2889,8 @@ def run_trl009_development(dataset_dir: str | Path, *, initial_capital: float = 
                     development_bars, initial_capital=initial_capital, costs=costs,
                     constraints=TRL009_CONSTRAINTS, signal_policy=policy,
                     expected_interval_seconds=3600,
-                    preserve_history_gap=_trl009_weekly_history_gap,
+                    known_market_closure=_trl009_weekly_history_gap,
+                    liquidate_on_unobserved_gap=True,
                     signal_history_limit=256, allow_short=True,
                     risk_fraction=TRL009_RISK_FRACTION,
                     max_notional_fraction=TRL009_MAX_NOTIONAL_FRACTION,
@@ -2866,6 +2900,8 @@ def run_trl009_development(dataset_dir: str | Path, *, initial_capital: float = 
                 record = _trl009_run_record(
                     result, start=dev_start, end=dev_end, bars=development_bars
                 )
+                if experiment_id == "EXP-010":
+                    indicator_availability = getattr(policy, "indicator_diagnostics")()
                 for direction in ("long", "short"):
                     record["return_difference_vs_static_" + direction + "_benchmark_pp"] = (
                         record["metrics"]["net_return_pct"]
@@ -2876,6 +2912,8 @@ def run_trl009_development(dataset_dir: str | Path, *, initial_capital: float = 
                 "parameters": frozen["parameters"],
                 "cost_scenarios": scenario_records,
             }
+            if indicator_availability is not None:
+                config_records[config_id]["indicator_availability"] = indicator_availability
         experiments[experiment_id] = {"configurations": config_records}
     selected = _trl009_select_development(experiments, benchmarks["base"])
     return {
@@ -2967,6 +3005,11 @@ def run_trl009_validation(
         }
         for scenario, costs in TRL009_COSTS.items()
     }
+    if any(
+        not record["diagnostics"]["accounting_reconciliation"]["passed"]
+        for scenario in benchmarks.values() for record in scenario.values()
+    ):
+        raise ArithmeticError("TRL-009 validation benchmark accounting failed")
     experiments = {}
     for selected_item in selected:
         experiment_id, config_id = selected_item["experiment_id"], selected_item["config_id"]
@@ -2982,7 +3025,8 @@ def run_trl009_validation(
                 validation_bars, initial_capital=initial_capital, costs=costs,
                 constraints=TRL009_CONSTRAINTS, signal_policy=policy,
                 signal_history=dev_bars, expected_interval_seconds=3600,
-                preserve_history_gap=_trl009_weekly_history_gap,
+                known_market_closure=_trl009_weekly_history_gap,
+                liquidate_on_unobserved_gap=True,
                 signal_history_limit=256, allow_short=True,
                 risk_fraction=TRL009_RISK_FRACTION,
                 max_notional_fraction=TRL009_MAX_NOTIONAL_FRACTION,
@@ -3058,166 +3102,233 @@ def run_trl009_validation(
     }
 
 
-def run_trl008f(dataset_dir: str | Path) -> dict:
-    """Run the frozen local EURUSD development/validation cycle using the existing engine."""
+def run_trl008f_development(dataset_dir: str | Path) -> dict:
+    """Run only frozen EURUSD development; validation archives remain unopened."""
     initial_capital = 10_000.0
-    all_bars, annual_data = _trl008f_load_market_bars(dataset_dir)
     dev_start, dev_end = TRL008F_WINDOWS["development"]
-    val_start, val_end = TRL008F_WINDOWS["validation"]
+    all_bars, annual_data = _trl008f_load_market_bars(
+        dataset_dir, years=(2018, 2019, 2020)
+    )
+    dev_bars = tuple(
+        bar for bar in all_bars
+        if dev_start <= _bar_datetime(bar.session).date() <= dev_end
+    )
+    if not dev_bars:
+        raise ValueError("TRL-008-F development window has no eligible H1 bars")
 
-    def in_window(bar: Bar, start: date, end: date) -> bool:
-        day = _bar_datetime(bar.session).date()
-        return start <= day <= end
-
-    dev_bars = tuple(bar for bar in all_bars if in_window(bar, dev_start, dev_end))
-    val_bars = tuple(bar for bar in all_bars if in_window(bar, val_start, val_end))
-    warmup_bars = tuple(bar for bar in all_bars if _bar_datetime(bar.session).date() < val_start)
-    if not dev_bars or not val_bars:
-        raise ValueError("TRL-008-F requires eligible EURUSD H1 bars in both frozen windows")
-
-    development_benchmarks = {}
+    benchmarks = {}
     for scenario, costs in TRL008F_COSTS.items():
         result = run_buy_and_hold(
             dev_bars, initial_capital=initial_capital, costs=costs,
             constraints=TRL008F_CONSTRAINTS,
         )
-        development_benchmarks[scenario] = _trl008f_run_record(
+        benchmarks[scenario] = _trl008f_run_record(
             result, start=dev_start, end=dev_end, bars=dev_bars
         )
+        if not benchmarks[scenario]["diagnostics"]["accounting_reconciliation"]["passed"]:
+            raise ArithmeticError(f"TRL-008-F {scenario} benchmark accounting failed")
 
-    development_experiments = {}
+    experiments = {}
     selected_for_validation = []
     for experiment_id, configurations in TRL008F_CONFIGS.items():
         config_records = {}
         for frozen in configurations:
             config_id = frozen["config_id"]
-            policy = make_exp_strategy_policy(experiment_id, frozen["parameters"])
             cost_records = {}
             for scenario, costs in TRL008F_COSTS.items():
+                policy = make_exp_strategy_policy(experiment_id, frozen["parameters"])
                 result = run_backtest(
                     dev_bars, initial_capital=initial_capital, costs=costs,
                     constraints=TRL008F_CONSTRAINTS, signal_policy=policy,
                     expected_interval_seconds=3600,
+                    known_market_closure=_trl009_weekly_history_gap,
+                    liquidate_on_unobserved_gap=True, signal_history_limit=256,
                 )
                 record = _trl008f_run_record(
                     result, start=dev_start, end=dev_end, bars=dev_bars
                 )
-                _trl008f_add_benchmark_differences(record, development_benchmarks[scenario])
+                if not record["diagnostics"]["accounting_reconciliation"]["passed"]:
+                    raise ArithmeticError(f"TRL-008-F {experiment_id}/{config_id}/{scenario} accounting failed")
+                _trl008f_add_benchmark_differences(record, benchmarks[scenario])
                 cost_records[scenario] = record
             config_records[config_id] = {
                 "parameters": frozen["parameters"],
                 "cost_scenarios": cost_records,
             }
         selected_id, decision = _trl008f_choose_development_config(
-            config_records, development_benchmarks["base"]
+            config_records, benchmarks["base"]
         )
         if selected_id is not None:
             selected_for_validation.append({"experiment_id": experiment_id, "config_id": selected_id})
-        development_experiments[experiment_id] = {
+        experiments[experiment_id] = {
             "configurations": config_records,
             "development_selection": decision,
         }
 
-    validation_benchmarks = {}
-    for scenario, costs in TRL008F_COSTS.items():
-        result = run_buy_and_hold(
-            val_bars, initial_capital=initial_capital, costs=costs,
-            constraints=TRL008F_CONSTRAINTS,
-        )
-        validation_benchmarks[scenario] = _trl008f_run_record(
-            result, start=val_start, end=val_end, bars=val_bars
-        )
-
-    validation_experiments = {}
-    for item in selected_for_validation:
-        experiment_id, config_id = item["experiment_id"], item["config_id"]
-        frozen = next(
-            config for config in TRL008F_CONFIGS[experiment_id]
-            if config["config_id"] == config_id
-        )
-        policy = make_exp_strategy_policy(experiment_id, frozen["parameters"])
-        cost_records = {}
-        for scenario, costs in TRL008F_COSTS.items():
-            result = run_backtest(
-                val_bars, initial_capital=initial_capital, costs=costs,
-                constraints=TRL008F_CONSTRAINTS, signal_policy=policy,
-                signal_history=warmup_bars, expected_interval_seconds=3600,
-            )
-            record = _trl008f_run_record(
-                result, start=val_start, end=val_end, bars=val_bars
-            )
-            _trl008f_add_benchmark_differences(record, validation_benchmarks[scenario])
-            cost_records[scenario] = record
-        decision = _trl008f_validation_gates(
-            cost_records["base"]["metrics"],
-            cost_records["stress_double_all_costs"]["metrics"],
-            validation_benchmarks["base"]["metrics"],
-            validation_benchmarks["stress_double_all_costs"]["metrics"],
-        )
-        development_config = development_experiments[experiment_id]["configurations"][config_id]
-        stability = {}
-        for scenario in TRL008F_COSTS:
-            development_metrics = development_config["cost_scenarios"][scenario]["metrics"]
-            validation_metrics = cost_records[scenario]["metrics"]
-            stability[scenario] = {
-                "net_return_change_validation_minus_development_pp": (
-                    validation_metrics["net_return_pct"] - development_metrics["net_return_pct"]
-                ),
-                "trade_count_development": development_metrics["trade_count"],
-                "trade_count_validation": validation_metrics["trade_count"],
-                "top_1_winner_share_validation_pct": cost_records[scenario]["trade_distribution"]["top_1_winner_share_pct"],
-                "top_3_winner_share_validation_pct": cost_records[scenario]["trade_distribution"]["top_3_winner_share_pct"],
-            }
-        validation_experiments[experiment_id] = {
-            "config_id": config_id,
-            "parameters": frozen["parameters"],
-            "cost_scenarios": cost_records,
-            "validation_decision": decision,
-            "stability_vs_development": stability,
-        }
-
     return {
         "order": "TRL-008-F",
-        "phase": "complete_development_and_validation",
+        "phase": "development",
         "market": "EURUSD, fully-funded long-only research model",
-        "timeframe": "1h UTC; complete H1 aggregated from HistData M1 Bid",
+        "timeframe": "1h UTC; boundary-observed H1 aggregated from HistData M1 Bid",
         "initial_capital_usd": initial_capital,
         "quantity_constraints_eur": asdict(TRL008F_CONSTRAINTS),
         "cost_scenarios": {name: asdict(model) for name, model in TRL008F_COSTS.items()},
-        "cash_reference_usd": {
-            "initial_capital_usd": initial_capital,
-            "final_equity_usd": initial_capital,
-            "net_return_pct": 0.0,
-            "max_drawdown_pct": 0.0,
-            "total_costs_usd": 0.0,
-            "trade_count": 0,
-        },
         "windows": {name: {"start": bounds[0].isoformat(), "end": bounds[1].isoformat()} for name, bounds in TRL008F_WINDOWS.items()},
         "data": {
             "source": "HistData EURUSD M1 Bid; fixed EST UTC-05:00 converted to UTC",
+            "loaded_years": [2018, 2019, 2020],
             "annual_archives": annual_data,
             "development_eligible_h1_bars": len(dev_bars),
-            "validation_eligible_h1_bars": len(val_bars),
-            "weekly_session_reference": "Sunday 17:00 through Friday 17:00 America/New_York; quote bars outside retained in source audit but not eligible for signals/fills",
+            "signal_eligible_h1_bars": max(0, len(dev_bars) - 1),
+            "weekly_session_reference": "Sunday 17:00 through Friday 17:00 America/New_York",
         },
         "development": {
             "strategy_configurations_tested": sum(len(items) for items in TRL008F_CONFIGS.values()),
             "strategy_runs": 2 * sum(len(items) for items in TRL008F_CONFIGS.values()),
-            "benchmarks": development_benchmarks,
-            "experiments": development_experiments,
+            "benchmarks": benchmarks,
+            "experiments": experiments,
             "selected_for_validation": selected_for_validation,
         },
-        "validation": {
-            "opened": bool(selected_for_validation),
-            "strategy_runs": 2 * len(selected_for_validation),
-            "benchmarks": validation_benchmarks,
-            "experiments": validation_experiments,
-        },
+        "validation_opened": False,
         "final_test_2024_2025_opened": False,
         "paper_trading_started": False,
         "histdata_py_sha256": _sha256_file(Path(__file__).with_name("histdata.py")),
         "engine_sha256": _sha256_file(Path(__file__)),
     }
+
+
+def _trl008f_recompute_selected(development: dict) -> list[dict]:
+    if development.get("order") != "TRL-008-F" or development.get("phase") != "development":
+        raise ValueError("validation requires a TRL-008-F development result")
+    output = development.get("development", {})
+    selected = []
+    for experiment_id in TRL008F_CONFIGS:
+        experiment = output.get("experiments", {}).get(experiment_id)
+        if not isinstance(experiment, dict):
+            raise ValueError(f"development result is missing {experiment_id}")
+        choice, decision = _trl008f_choose_development_config(
+            experiment["configurations"], output["benchmarks"]["base"]
+        )
+        if decision != experiment.get("development_selection"):
+            raise ValueError(f"development selection does not reconcile for {experiment_id}")
+        if choice is not None:
+            selected.append({"experiment_id": experiment_id, "config_id": choice})
+    if selected != output.get("selected_for_validation"):
+        raise ValueError("development selected-config list does not reconcile")
+    return selected
+
+
+def run_trl008f_validation(dataset_dir: str | Path, development_result_path: str | Path) -> dict:
+    """Open 2021-2022 only after the committed development result selects candidates."""
+    development_path = Path(development_result_path)
+    development = json.loads(development_path.read_text(encoding="utf-8"))
+    selected = _trl008f_recompute_selected(development)
+    output = {
+        "order": "TRL-008-F", "phase": "validation",
+        "development_result_sha256": _sha256_file(development_path),
+        "selected_for_validation": selected,
+        "final_test_2024_2025_opened": False, "paper_trading_started": False,
+        "histdata_py_sha256": _sha256_file(Path(__file__).with_name("histdata.py")),
+        "engine_sha256": _sha256_file(Path(__file__)),
+    }
+    if not selected:
+        output["validation"] = {
+            "opened": False, "strategy_runs": 0, "benchmarks": {}, "experiments": {},
+        }
+        return output
+
+    all_bars, annual_data = _trl008f_load_market_bars(dataset_dir)
+    dev_start, dev_end = TRL008F_WINDOWS["development"]
+    val_start, val_end = TRL008F_WINDOWS["validation"]
+    dev_bars = tuple(
+        bar for bar in all_bars
+        if dev_start <= _bar_datetime(bar.session).date() <= dev_end
+    )
+    val_bars = tuple(
+        bar for bar in all_bars
+        if val_start <= _bar_datetime(bar.session).date() <= val_end
+    )
+    if not dev_bars or not val_bars:
+        raise ValueError("TRL-008-F validation/warm-up window has no eligible H1 bars")
+
+    benchmarks = {}
+    for scenario, costs in TRL008F_COSTS.items():
+        result = run_buy_and_hold(
+            val_bars, initial_capital=10_000.0, costs=costs,
+            constraints=TRL008F_CONSTRAINTS,
+        )
+        benchmarks[scenario] = _trl008f_run_record(
+            result, start=val_start, end=val_end, bars=val_bars
+        )
+        if not benchmarks[scenario]["diagnostics"]["accounting_reconciliation"]["passed"]:
+            raise ArithmeticError(f"TRL-008-F validation {scenario} benchmark accounting failed")
+
+    experiments = {}
+    for item in selected:
+        experiment_id, config_id = item["experiment_id"], item["config_id"]
+        frozen = next(
+            config for config in TRL008F_CONFIGS[experiment_id]
+            if config["config_id"] == config_id
+        )
+        cost_records = {}
+        for scenario, costs in TRL008F_COSTS.items():
+            policy = make_exp_strategy_policy(experiment_id, frozen["parameters"])
+            result = run_backtest(
+                val_bars, initial_capital=10_000.0, costs=costs,
+                constraints=TRL008F_CONSTRAINTS, signal_policy=policy,
+                signal_history=dev_bars, expected_interval_seconds=3600,
+                known_market_closure=_trl009_weekly_history_gap,
+                liquidate_on_unobserved_gap=True, signal_history_limit=256,
+            )
+            record = _trl008f_run_record(
+                result, start=val_start, end=val_end, bars=val_bars
+            )
+            if not record["diagnostics"]["accounting_reconciliation"]["passed"]:
+                raise ArithmeticError(f"TRL-008-F validation {experiment_id}/{config_id}/{scenario} accounting failed")
+            _trl008f_add_benchmark_differences(record, benchmarks[scenario])
+            cost_records[scenario] = record
+        decision = _trl008f_validation_gates(
+            cost_records["base"]["metrics"], cost_records["stress_double_all_costs"]["metrics"],
+            benchmarks["base"]["metrics"], benchmarks["stress_double_all_costs"]["metrics"],
+        )
+        dev_record = development["development"]["experiments"][experiment_id]["configurations"][config_id]
+        stability = {
+            scenario: {
+                "net_return_change_validation_minus_development_pp": (
+                    cost_records[scenario]["metrics"]["net_return_pct"]
+                    - dev_record["cost_scenarios"][scenario]["metrics"]["net_return_pct"]
+                ),
+                "trade_count_development": dev_record["cost_scenarios"][scenario]["metrics"]["trade_count"],
+                "trade_count_validation": cost_records[scenario]["metrics"]["trade_count"],
+                "top_1_winner_share_validation_pct": cost_records[scenario]["trade_distribution"]["top_1_winner_share_pct"],
+                "top_3_winner_share_validation_pct": cost_records[scenario]["trade_distribution"]["top_3_winner_share_pct"],
+            }
+            for scenario in TRL008F_COSTS
+        }
+        experiments[experiment_id] = {
+            "config_id": config_id, "parameters": frozen["parameters"],
+            "cost_scenarios": cost_records, "validation_decision": decision,
+            "stability_vs_development": stability,
+        }
+
+    output.update({
+        "market": "EURUSD, fully-funded long-only research model",
+        "timeframe": "1h UTC; boundary-observed H1 aggregated from HistData M1 Bid",
+        "initial_capital_usd": 10_000.0,
+        "cost_scenarios": {name: asdict(model) for name, model in TRL008F_COSTS.items()},
+        "data": {
+            "source": "HistData EURUSD M1 Bid; fixed EST UTC-05:00 converted to UTC",
+            "loaded_years": [2018, 2019, 2020, 2021, 2022],
+            "annual_archives": annual_data,
+            "validation_eligible_h1_bars": len(val_bars),
+            "development_warmup_h1_bars": len(dev_bars),
+        },
+        "validation": {
+            "opened": True, "strategy_runs": 2 * len(selected),
+            "benchmarks": benchmarks, "experiments": experiments,
+        },
+    })
+    return output
 
 
 def main():
@@ -3256,9 +3367,16 @@ def main():
         else:
             parser.error("TRL-009 supports only the separate development and validation phases")
     else:
-        if args.phase != "complete" or args.development_results:
-            parser.error("TRL-008-F requires --phase complete and does not accept --development-results")
-        result = run_trl008f(args.dataset_dir)
+        if args.phase == "development":
+            if args.development_results:
+                parser.error("TRL-008-F development does not accept --development-results")
+            result = run_trl008f_development(args.dataset_dir)
+        elif args.phase == "validation":
+            if not args.development_results:
+                parser.error("TRL-008-F validation requires --development-results")
+            result = run_trl008f_validation(args.dataset_dir, args.development_results)
+        else:
+            parser.error("TRL-008-F supports only separate development and validation phases")
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
