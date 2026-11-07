@@ -20,10 +20,14 @@ from backtest import (
     load_binance_quantity_constraints,
     load_binance_vision_klines,
     make_exp_strategy_policy,
+    make_trl009_policy,
     parse_binance_kline_row,
     run_backtest,
     run_buy_and_hold,
     _trade_duration_summary,
+    _trl009_weekly_history_gap,
+    _trl009_accounting_reconciliation,
+    _trl009_development_gates,
 )
 
 
@@ -69,6 +73,19 @@ def make_h4_bars(closes, *, opens=None, highs=None, lows=None, quote_volumes=Non
             closed.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
         ))
     return bars
+
+
+def make_fx_bars(candles, *, first=datetime(2020, 1, 1, tzinfo=timezone.utc)):
+    bars = []
+    for index, (opened, high, low, closed) in enumerate(candles):
+        timestamp = first + timedelta(hours=index)
+        close_time = timestamp + timedelta(hours=1)
+        bars.append(Bar(
+            timestamp.isoformat(timespec="seconds").replace("+00:00", "Z"),
+            opened, high, low, closed,
+            close_time=close_time.isoformat(timespec="seconds").replace("+00:00", "Z"),
+        ))
+    return tuple(bars)
 
 
 def write_fixture_dataset(root: Path, rows, *, symbol="BTCUSDT", interval="1d", archive_month="2025-01"):
@@ -123,6 +140,257 @@ class BacktestTests(unittest.TestCase):
         self.assertAlmostEqual(result.trades[0].gross_pnl, 9.0, places=8)
         self.assertAlmostEqual(result.trades[0].net_pnl, 6.93, places=8)
         self.assertAlmostEqual(result.final_capital, 10_006.93, places=7)
+
+    def test_short_accounting_caps_notional_and_charges_elapsed_financing(self):
+        bars = make_fx_bars((
+            (1.1000, 1.1010, 1.0990, 1.1000),
+            (1.1000, 1.1010, 1.0985, 1.0990),
+            (1.0980, 1.1000, 1.0970, 1.0980),
+        ))
+        costs = ForexCostModel(1.0, 0.3, 3.50)
+
+        def policy(history, position, bars_held):
+            if history[-1].session == bars[0].session and position is None:
+                return SignalDecision("SELL", "exp010_short_weak")
+            if history[-1].session == bars[1].session and position == "SELL":
+                return SignalDecision("EXIT", "exp010_opposite_signal_exit")
+            return None
+
+        result = run_backtest(
+            bars, initial_capital=10_000, costs=costs,
+            constraints=QuantityConstraints(1000, 1000), signal_policy=policy,
+            expected_interval_seconds=3600, allow_short=True,
+            max_notional_fraction=0.5, financing_annual_rate=0.05,
+        )
+        entry, exit_fill = result.fills
+        trade = result.trades[0]
+        self.assertEqual((entry.side, exit_fill.side), ("SELL", "BUY"))
+        self.assertEqual(entry.quantity, 4000)
+        self.assertAlmostEqual(trade.gross_pnl, 8.0, places=8)
+        expected_financing = 4000 * 1.1 * 0.05 / (365 * 24)
+        self.assertAlmostEqual(trade.financing_cost, expected_financing, places=8)
+        self.assertAlmostEqual(result.final_capital, 10_000 + trade.net_pnl, places=7)
+        self.assertAlmostEqual(result.total_costs, sum((
+            abs(entry.fill_price - entry.reference_price) * entry.quantity + entry.commission,
+            abs(exit_fill.fill_price - exit_fill.reference_price) * exit_fill.quantity + exit_fill.commission,
+            expected_financing,
+        )), places=8)
+        self.assertLessEqual(max(abs(point.quantity) * 1.101 / point.equity for point in result.equity_curve), 0.5)
+        self.assertTrue(_trl009_accounting_reconciliation(result, bars)["passed"])
+
+    def test_trl009_development_gate_requires_accounting_and_all_economic_thresholds(self):
+        base = {"trade_count": 30, "net_return_pct": 1.0, "profit_factor": 1.2, "max_drawdown_pct": 2.0}
+        stress = {"trade_count": 30, "net_return_pct": 0.5, "profit_factor": 1.1, "max_drawdown_pct": 3.0}
+        benchmarks = {
+            direction: {"metrics": {"max_drawdown_pct": 5.0}}
+            for direction in ("long", "short")
+        }
+        passed = _trl009_development_gates(base, stress, benchmarks, accounting_verified=True)
+        self.assertTrue(passed["eligible_for_validation"])
+        failed_accounting = _trl009_development_gates(base, stress, benchmarks, accounting_verified=False)
+        self.assertFalse(failed_accounting["eligible_for_validation"])
+        self.assertFalse(failed_accounting["gates"]["technical_accounting_reconciliation_passes_both_cost_scenarios"])
+
+    def test_intrabar_stop_wins_when_stop_and_target_share_one_bar(self):
+        bars = make_fx_bars((
+            (1.1000, 1.1010, 1.0990, 1.1000),
+            (1.1000, 1.1020, 1.0980, 1.1005),
+            (1.1005, 1.1010, 1.1000, 1.1005),
+        ))
+
+        def policy(history, position, bars_held):
+            if history[-1].session == bars[0].session and position is False:
+                return SignalDecision(
+                    "BUY", "exp010_long_weak", stop_distance=0.001,
+                    target_distance=0.001, stop_reason="exp010_stop_loss",
+                    target_reason="exp010_take_profit",
+                )
+            return None
+
+        result = run_backtest(
+            bars, initial_capital=10_000, costs=ForexCostModel(0, 0, 0),
+            constraints=QuantityConstraints(1000, 1000), signal_policy=policy,
+            expected_interval_seconds=3600, risk_fraction=0.005,
+            max_notional_fraction=0.5,
+        )
+        self.assertEqual([fill.side for fill in result.fills], ["BUY", "SELL"])
+        self.assertAlmostEqual(result.fills[-1].reference_price, 1.099, places=12)
+        self.assertEqual(result.fills[-1].reason, "exp010_stop_loss")
+
+    def test_gap_through_stop_fills_at_first_observed_open(self):
+        bars = make_fx_bars((
+            (1.1000, 1.1010, 1.0990, 1.1000),
+            (1.1000, 1.1005, 1.0995, 1.1000),
+            (1.0950, 1.0960, 1.0900, 1.0920),
+        ))
+
+        def policy(history, position, bars_held):
+            if history[-1].session == bars[0].session and position is False:
+                return SignalDecision("BUY", "exp010_long_weak", stop_distance=0.001)
+            return None
+
+        result = run_backtest(
+            bars, initial_capital=10_000, costs=ForexCostModel(0, 0, 0),
+            constraints=QuantityConstraints(1000, 1000), signal_policy=policy,
+            expected_interval_seconds=3600, risk_fraction=0.005,
+            max_notional_fraction=0.5,
+        )
+        self.assertEqual(result.fills[-1].reference_price, 1.095)
+        self.assertEqual(result.fills[-1].reason, "exp010_stop_loss")
+
+    def test_short_stop_uses_modeled_ask_and_costed_cover_fill(self):
+        bars = make_fx_bars((
+            (1.1000, 1.1010, 1.0990, 1.1000),
+            (1.1000, 1.1015, 1.0998, 1.1005),
+            (1.1005, 1.1010, 1.1000, 1.1005),
+        ))
+
+        def policy(history, position, bars_held):
+            if history[-1].session == bars[0].session and position is None:
+                return SignalDecision(
+                    "SELL", "exp010_short_weak", stop_distance=0.001,
+                    target_distance=0.001, stop_reason="exp010_stop_loss",
+                    target_reason="exp010_take_profit",
+                )
+            return None
+
+        result = run_backtest(
+            bars, initial_capital=10_000, costs=ForexCostModel(1.0, 0.3, 3.50),
+            constraints=QuantityConstraints(1000, 1000), signal_policy=policy,
+            expected_interval_seconds=3600, allow_short=True,
+            risk_fraction=0.005, max_notional_fraction=0.5,
+        )
+        self.assertEqual([fill.side for fill in result.fills], ["SELL", "BUY"])
+        self.assertEqual(result.fills[-1].reason, "exp010_stop_loss")
+        self.assertAlmostEqual(result.fills[-1].reference_price, 1.10087, places=10)
+        self.assertAlmostEqual(result.fills[-1].fill_price, 1.10100, places=10)
+
+    def test_limit_target_fills_at_target_without_favorable_improvement(self):
+        bars = make_fx_bars((
+            (1.1000, 1.1010, 1.0990, 1.1000),
+            (1.1005, 1.1030, 1.1000, 1.1020),
+            (1.1020, 1.1030, 1.1010, 1.1020),
+        ))
+
+        def policy(history, position, bars_held):
+            if history[-1].session == bars[0].session and position is False:
+                return SignalDecision(
+                    "BUY", "exp010_long_weak", stop_distance=0.01,
+                    target_distance=0.001, stop_reason="exp010_stop_loss",
+                    target_reason="exp010_take_profit",
+                )
+            return None
+
+        result = run_backtest(
+            bars, initial_capital=10_000, costs=ForexCostModel(0.0, 3.0, 0.0),
+            constraints=QuantityConstraints(1000, 1000), signal_policy=policy,
+            expected_interval_seconds=3600, risk_fraction=0.005,
+            max_notional_fraction=0.5,
+        )
+        exit_fill = result.fills[-1]
+        self.assertEqual(exit_fill.execution_type, "limit")
+        self.assertEqual(exit_fill.reason, "exp010_take_profit")
+        self.assertAlmostEqual(exit_fill.reference_price, 1.1018, places=10)
+        self.assertAlmostEqual(exit_fill.fill_price, 1.1018, places=10)
+
+    def test_weekend_gap_retains_signal_history_and_dst_windows_are_recognized(self):
+        bars = (
+            Bar("2020-01-03T21:00:00Z", 1.1, 1.101, 1.099, 1.1),
+            Bar("2020-01-05T22:00:00Z", 1.1, 1.101, 1.099, 1.1),
+            Bar("2020-01-05T23:00:00Z", 1.1, 1.101, 1.099, 1.1),
+            Bar("2020-01-06T00:00:00Z", 1.1, 1.101, 1.099, 1.1),
+        )
+        histories = []
+
+        def policy(history, position, bars_held):
+            histories.append(tuple(item.session for item in history))
+            return None
+
+        run_backtest(
+            bars, initial_capital=10_000, costs=ForexCostModel(0, 0, 0),
+            signal_policy=policy, expected_interval_seconds=3600,
+            preserve_history_gap=_trl009_weekly_history_gap,
+            signal_history_limit=256,
+        )
+        self.assertEqual(len(histories[1]), 2)
+        self.assertEqual(len(histories[2]), 3)
+        utc = timezone.utc
+        self.assertTrue(_trl009_weekly_history_gap(
+            datetime(2020, 3, 6, 21, tzinfo=utc), datetime(2020, 3, 8, 21, tzinfo=utc),
+        ))
+        self.assertTrue(_trl009_weekly_history_gap(
+            datetime(2020, 10, 30, 20, tzinfo=utc), datetime(2020, 11, 1, 22, tzinfo=utc),
+        ))
+
+    def test_exp010_flat_history_does_not_emit_a_composite_entry(self):
+        bars = make_fx_bars([(1.1000, 1.1005, 1.0995, 1.1000)] * 260)
+        for management in ("A", "B"):
+            policy = make_trl009_policy("EXP-010", {"management": management})
+            decision = None
+            for index in range(len(bars) - 1):
+                decision = policy(bars[: index + 1], None, 0)
+            self.assertIsNone(decision)
+
+    def test_exp011_london_range_breakout_uses_completed_local_hours(self):
+        start = datetime(2020, 1, 6, tzinfo=timezone.utc)
+        rows = [(1.1000, 1.1020, 1.0980, 1.1000)] * 8
+        rows.append((1.1010, 1.1040, 1.1005, 1.1030))
+        bars = make_fx_bars(rows, first=start)
+        policy = make_trl009_policy("EXP-011", {"session": "LONDON"})
+        decision = policy(bars, None, 0)
+        self.assertEqual(decision.action, "BUY")
+        self.assertEqual(decision.reason, "exp011_london_breakout")
+        self.assertEqual(decision.stop_price, 1.0980)
+
+    def test_exp011_new_york_uses_completed_london_range_and_skips_incomplete_dates(self):
+        start = datetime(2020, 1, 6, tzinfo=timezone.utc)
+        rows = [(1.1000, 1.1010, 1.0990, 1.1000)] * 14
+        for hour in range(8, 12):
+            rows[hour] = (1.1000, 1.1020, 1.0980, 1.1000)
+        rows[13] = (1.1010, 1.1040, 1.1005, 1.1030)
+        bars = make_fx_bars(rows, first=start)
+        policy = make_trl009_policy("EXP-011", {"session": "NEW_YORK"})
+        decision = policy(bars, None, 0)
+        self.assertEqual(decision.action, "BUY")
+        self.assertEqual(decision.reason, "exp011_ny_breakout")
+        self.assertAlmostEqual(decision.stop_price, 1.0980)
+
+        incomplete = bars[:10] + bars[11:]
+        incomplete_policy = make_trl009_policy("EXP-011", {"session": "NEW_YORK"})
+        self.assertIsNone(incomplete_policy(incomplete, None, 0))
+
+    def test_exp012_reversal_uses_prior_volatility_and_shock_bar_midpoint(self):
+        rows = [(1.1000, 1.1005, 1.0995, 1.1000)] * 49
+        rows.append((1.1050, 1.1050, 1.1000, 1.1005))
+        bars = make_fx_bars(rows)
+        policy = make_trl009_policy("EXP-012", {"shock_multiple": 2.0})
+        decision = policy(bars, None, 0)
+        self.assertEqual(decision.action, "BUY")
+        self.assertEqual(decision.reason, "exp012_shock_reversal")
+        self.assertAlmostEqual(decision.stop_distance, 0.0015, places=10)
+        self.assertAlmostEqual(decision.target_price, 1.1025, places=10)
+        stricter = make_trl009_policy("EXP-012", {"shock_multiple": 3.0})
+        self.assertIsNotNone(stricter(bars, None, 0))
+
+    def test_history_limit_keeps_full_causal_prefix_for_first_validation_signal(self):
+        first = datetime(2020, 1, 1, tzinfo=timezone.utc)
+        prefix = make_fx_bars([(1.1, 1.101, 1.099, 1.1)] * 300, first=first)
+        validation = make_fx_bars(
+            [(1.1, 1.101, 1.099, 1.1), (1.1, 1.101, 1.099, 1.1)],
+            first=first + timedelta(hours=300),
+        )
+        history_sizes = []
+
+        def policy(history, position, bars_held):
+            history_sizes.append(len(history))
+            return None
+
+        run_backtest(
+            validation, initial_capital=10_000, costs=ForexCostModel(0, 0, 0),
+            signal_policy=policy, signal_history=prefix,
+            expected_interval_seconds=3600, signal_history_limit=256,
+        )
+        self.assertEqual(history_sizes, [301])
 
     def test_gap_cancels_pending_order_and_resets_signal_history(self):
         bars = (

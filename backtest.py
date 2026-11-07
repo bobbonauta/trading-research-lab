@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_FLOOR
 from math import fsum, isfinite
-from statistics import fmean
+from statistics import fmean, median
 from pathlib import Path
 from typing import Callable, Literal, Sequence
 from zoneinfo import ZoneInfo
@@ -21,7 +21,8 @@ from histdata import aggregate_histdata_m1, load_histdata_m1_year_from_zip
 FAST_PERIOD = 20
 SLOW_PERIOD = 100
 Side = Literal["BUY", "SELL"]
-Reason = Literal["sma_cross", "end_of_test", "benchmark", "exp002_channel_breakout", "exp002_channel_exit", "exp003_rsi_entry", "exp003_rsi_exit", "exp003_time_stop", "exp004_volatility_shock", "exp004_time_stop", "exp005_compression_breakout", "exp005_trailing_exit", "exp005_time_stop", "exp006_capitulation_entry", "exp006_reversion_exit", "exp006_time_stop", "exp007_channel_breakout", "exp007_channel_exit", "exp007_time_stop", "exp008_rsi_entry", "exp008_rsi_exit", "exp008_time_stop", "exp009_compression_breakout", "exp009_channel_exit", "exp009_time_stop"]
+Reason = Literal["sma_cross", "end_of_test", "benchmark", "exp002_channel_breakout", "exp002_channel_exit", "exp003_rsi_entry", "exp003_rsi_exit", "exp003_time_stop", "exp004_volatility_shock", "exp004_time_stop", "exp005_compression_breakout", "exp005_trailing_exit", "exp005_time_stop", "exp006_capitulation_entry", "exp006_reversion_exit", "exp006_time_stop", "exp007_channel_breakout", "exp007_channel_exit", "exp007_time_stop", "exp008_rsi_entry", "exp008_rsi_exit", "exp008_time_stop", "exp009_compression_breakout", "exp009_channel_exit", "exp009_time_stop", "exp010_long_strong", "exp010_long_weak", "exp010_short_strong", "exp010_short_weak", "exp010_opposite_signal_exit", "exp010_stop_loss", "exp010_take_profit", "exp010_time_exit", "exp011_london_breakout", "exp011_ny_breakout", "exp011_time_exit", "exp011_stop_loss", "exp012_shock_reversal", "exp012_stop_loss", "exp012_midpoint_target", "exp012_time_exit", "margin_liquidation", "trl009_static_benchmark"]
+DecisionAction = Literal["BUY", "SELL", "EXIT", "HOLD"]
 TIMESTAMP_SWITCH_DATE = date(2025, 1, 1)
 DEFAULT_START = date(2018, 1, 1)
 DEFAULT_END = date(2025, 12, 31)
@@ -101,11 +102,18 @@ WHOLE_UNIT_CONSTRAINTS = QuantityConstraints()
 
 @dataclass(frozen=True)
 class SignalDecision:
-    action: Side
+    action: DecisionAction
     reason: Reason
+    stop_distance: float | None = None
+    target_distance: float | None = None
+    stop_price: float | None = None
+    target_price: float | None = None
+    trailing_atr_multiple: float | None = None
+    stop_reason: Reason | None = None
+    target_reason: Reason | None = None
 
 
-SignalPolicy = Callable[[Sequence[Bar], bool, int], SignalDecision | None]
+SignalPolicy = Callable[[Sequence[Bar], bool | Side | None, int], SignalDecision | None]
 
 
 @dataclass(frozen=True)
@@ -118,6 +126,7 @@ class Fill:
     fill_price: float
     quantity: float
     commission: float
+    execution_type: str = "market"
 
 
 @dataclass(frozen=True)
@@ -137,6 +146,7 @@ class Trade:
     total_costs: float
     net_pnl: float
     return_on_entry_cost: float
+    financing_cost: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -157,6 +167,7 @@ class BacktestResult:
     equity_curve: tuple[EquityPoint, ...]
     total_costs: float
     return_fraction: float
+    financing_costs: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -521,12 +532,17 @@ def _sell(quantity: float, entry: Fill, reference: float, session: str, signal: 
     return Fill("SELL", reason, signal, session, reference, price, quantity, fee), None
 
 
-def _trade(entry: Fill, exit_fill: Fill) -> Trade:
-    gross = entry.quantity * (exit_fill.reference_price - entry.reference_price)
-    costs = fsum((_fill_cost(entry), _fill_cost(exit_fill)))
+def _trade(entry: Fill, exit_fill: Fill, *, financing_cost: float = 0.0) -> Trade:
+    if entry.side == "BUY" and exit_fill.side == "SELL":
+        gross = entry.quantity * (exit_fill.reference_price - entry.reference_price)
+    elif entry.side == "SELL" and exit_fill.side == "BUY":
+        gross = entry.quantity * (entry.reference_price - exit_fill.reference_price)
+    else:
+        raise ValueError("trade fills must close a long BUY/SELL or short SELL/BUY")
+    costs = fsum((_fill_cost(entry), _fill_cost(exit_fill), financing_cost))
     net = gross - costs
     entry_value = entry.quantity * entry.fill_price + entry.commission
-    return Trade(entry, exit_fill, gross, costs, net, net / entry_value)
+    return Trade(entry, exit_fill, gross, costs, net, net / entry_value, financing_cost)
 
 
 def _run_inputs(bars, initial_capital, costs, constraints):
@@ -538,19 +554,65 @@ def _run_inputs(bars, initial_capital, costs, constraints):
     return data
 
 
-def _result(initial, cash, quantity, fills, rejected, trades, curve):
+def _result(initial, cash, quantity, fills, rejected, trades, curve, *, financing_costs: float = 0.0):
     final = curve[-1].equity
     return BacktestResult(initial, final, tuple(fills), tuple(rejected), tuple(trades), tuple(curve),
-                          fsum(_fill_cost(fill) for fill in fills), (final - initial) / initial)
+                          fsum(_fill_cost(fill) for fill in fills) + financing_costs,
+                          (final - initial) / initial, financing_costs)
 
 
-def _marked_equity(cash: float, quantity: float, bid_price: float, costs: ExecutionCosts) -> float:
-    if quantity <= 0:
-        return cash
+def _marked_equity(
+    cash: float,
+    quantity: float,
+    bid_price: float,
+    costs: ExecutionCosts,
+    *,
+    financing_cost: float = 0.0,
+) -> float:
+    if quantity == 0:
+        return cash - financing_cost
     if isinstance(costs, ForexCostModel):
-        liquidation_bid = _execution_price(bid_price, "SELL", costs)
-        return cash + quantity * liquidation_bid - _commission(liquidation_bid, quantity, costs)
-    return cash + quantity * bid_price
+        if quantity > 0:
+            liquidation_bid = _execution_price(bid_price, "SELL", costs)
+            return cash + quantity * liquidation_bid - _commission(liquidation_bid, quantity, costs) - financing_cost
+        cover_ask = _execution_price(bid_price, "BUY", costs)
+        short_quantity = abs(quantity)
+        return cash - short_quantity * cover_ask - _commission(cover_ask, short_quantity, costs) - financing_cost
+    if quantity < 0:
+        raise ValueError("short positions require ForexCostModel")
+    return cash + quantity * bid_price - financing_cost
+
+
+def _exact_forex_fill(
+    side: Side,
+    quantity: float,
+    reference: float,
+    session: str,
+    signal: str | None,
+    reason: Reason,
+    costs: ForexCostModel,
+    rules: QuantityConstraints,
+    *,
+    execution_type: str,
+) -> tuple[Fill | None, str | None]:
+    rejection = _reject_quantity(quantity, reference, rules)
+    if rejection:
+        return None, rejection
+    if execution_type == "limit":
+        price = reference + (costs.spread_total_pips * costs.pip_size if side == "BUY" else 0.0)
+    else:
+        price = _execution_price(reference, side, costs)
+    fee = _commission(price, quantity, costs)
+    return Fill(side, reason, signal, session, reference, price, quantity, fee, execution_type), None
+
+
+def _short_financing_cost(entry: Fill, end_time: datetime, annual_rate: float) -> float:
+    if entry.side != "SELL" or annual_rate <= 0:
+        return 0.0
+    start_time = _bar_datetime(entry.fill_session)
+    elapsed_seconds = max(0.0, (end_time - start_time).total_seconds())
+    entry_notional_usd = entry.quantity * entry.reference_price
+    return entry_notional_usd * annual_rate * elapsed_seconds / (365.0 * 24 * 3600)
 
 
 def run_backtest(
@@ -559,6 +621,13 @@ def run_backtest(
     signal_policy: SignalPolicy | None = None,
     signal_history: Sequence[Bar] = (),
     expected_interval_seconds: int | None = None,
+    preserve_history_gap: Callable[[datetime, datetime], bool] | None = None,
+    signal_history_limit: int | None = None,
+    allow_short: bool = False,
+    risk_fraction: float | None = None,
+    max_notional_fraction: float | None = None,
+    financing_annual_rate: float = 0.0,
+    maximum_holding_bars: int = 168,
 ) -> BacktestResult:
     data = _run_inputs(bars, initial_capital, costs, constraints)
     if expected_interval_seconds is not None:
@@ -566,6 +635,23 @@ def run_backtest(
             raise ValueError("expected_interval_seconds must be a positive integer")
         if signal_policy is None:
             raise ValueError("gap-aware execution requires an explicit signal_policy")
+    if preserve_history_gap is not None and expected_interval_seconds is None:
+        raise ValueError("preserve_history_gap requires gap-aware execution")
+    if signal_history_limit is not None and (
+        type(signal_history_limit) is not int or signal_history_limit <= 0
+    ):
+        raise ValueError("signal_history_limit must be a positive integer")
+    for label, value in (("risk_fraction", risk_fraction), ("max_notional_fraction", max_notional_fraction)):
+        if value is not None and (not isfinite(value) or value <= 0 or value > 1):
+            raise ValueError(f"{label} must be in (0, 1]")
+    if not isfinite(financing_annual_rate) or financing_annual_rate < 0:
+        raise ValueError("financing_annual_rate must be finite and non-negative")
+    if type(maximum_holding_bars) is not int or maximum_holding_bars <= 0:
+        raise ValueError("maximum_holding_bars must be positive")
+    if (allow_short or risk_fraction is not None or max_notional_fraction is not None) and not isinstance(costs, ForexCostModel):
+        raise ValueError("risk-sized or short positions require ForexCostModel")
+    if allow_short and max_notional_fraction is None:
+        raise ValueError("short positions require an explicit notional cap")
     prefix = tuple(signal_history)
     if prefix:
         prefix = _validate_bars(prefix)
@@ -577,10 +663,11 @@ def run_backtest(
     initial, cash, qty = float(initial_capital), float(initial_capital), 0.0
     entry = None
     entry_index = None
-    pending: tuple[Side, str, Reason] | None = None
+    pending: tuple[SignalDecision, str] | None = None
     fills, rejected, trades, curve = [], [], [], []
     closes = [float(bar.close) for bar in data]
-    if expected_interval_seconds is not None and prefix:
+    full_prefix = prefix
+    if expected_interval_seconds is not None and prefix and signal_history_limit is None:
         suffix_start = len(prefix) - 1
         while suffix_start > 0:
             elapsed = (
@@ -591,62 +678,228 @@ def run_backtest(
                 break
             suffix_start -= 1
         prefix = prefix[suffix_start:]
-    signal_buffer = list(prefix)
-    previous_bar = prefix[-1] if prefix else None
+    signal_buffer = list(prefix[-signal_history_limit:] if signal_history_limit else prefix)
+    previous_bar = full_prefix[-1] if full_prefix else None
+    position_stop: float | None = None
+    position_target: float | None = None
+    trailing_multiple: float | None = None
+    favorable_extreme: float | None = None
+    position_stop_reason: Reason | None = None
+    position_target_reason: Reason | None = None
+    financing_costs = 0.0
+
+    def close_position(
+        reference: float,
+        session: str,
+        signal: str | None,
+        reason: Reason,
+        *,
+        execution_type: str = "market",
+        funding_end: datetime | None = None,
+    ) -> bool:
+        nonlocal cash, qty, entry, entry_index, position_stop, position_target
+        nonlocal trailing_multiple, favorable_extreme, financing_costs
+        nonlocal position_stop_reason, position_target_reason
+        if qty == 0 or entry is None:
+            return False
+        quantity = abs(qty)
+        side: Side = "SELL" if qty > 0 else "BUY"
+        if isinstance(costs, ForexCostModel):
+            fill, detail = _exact_forex_fill(
+                side, quantity, reference, session, signal, reason, costs, constraints,
+                execution_type=execution_type,
+            )
+        else:
+            fill, detail = _sell(quantity, entry, reference, session, signal, reason, costs, constraints)
+        if fill is None:
+            rejected.append(RejectedOrder(side, reason, signal, session, detail or "rejected"))
+            return False
+        funding = 0.0
+        if qty < 0:
+            end = funding_end or _bar_datetime(session)
+            funding = _short_financing_cost(entry, end, financing_annual_rate)
+            cash -= funding
+            financing_costs += funding
+        if qty > 0:
+            cash += quantity * fill.fill_price - fill.commission
+        else:
+            cash -= quantity * fill.fill_price + fill.commission
+        trades.append(_trade(entry, fill, financing_cost=funding))
+        fills.append(fill)
+        qty, entry, entry_index = 0.0, None, None
+        position_stop = position_target = trailing_multiple = favorable_extreme = None
+        position_stop_reason = position_target_reason = None
+        return True
+
+    def open_position(decision: SignalDecision, signal: str, bar: Bar, index: int) -> None:
+        nonlocal cash, qty, entry, entry_index, position_stop, position_target
+        nonlocal trailing_multiple, favorable_extreme
+        nonlocal position_stop_reason, position_target_reason
+        side: Side = decision.action  # type: ignore[assignment]
+        reference = float(bar.open)
+        if not isinstance(costs, ForexCostModel) or (risk_fraction is None and max_notional_fraction is None):
+            if side != "BUY":
+                rejected.append(RejectedOrder(side, decision.reason, signal, bar.session, "short_not_enabled"))
+                return
+            fill, detail = _buy(cash, reference, bar.session, signal, decision.reason, costs, constraints)
+            quantity = fill.quantity if fill is not None else 0.0
+        else:
+            equity = _marked_equity(cash, 0.0, reference, costs)
+            entry_price = _execution_price(reference, side, costs)
+            caps = []
+            if max_notional_fraction is not None:
+                caps.append(equity * max_notional_fraction / max(entry_price, reference))
+            if side == "BUY":
+                caps.append(cash / (entry_price + _commission(entry_price, 1.0, costs)))
+            if constraints.max_quantity is not None:
+                caps.append(constraints.max_quantity)
+            if risk_fraction is not None:
+                if decision.stop_price is not None:
+                    stop_bid = decision.stop_price if side == "BUY" else decision.stop_price - costs.spread_total_pips * costs.pip_size
+                    stop_distance = abs(reference - stop_bid)
+                elif decision.stop_distance is not None:
+                    stop_distance = decision.stop_distance
+                else:
+                    rejected.append(RejectedOrder(side, decision.reason, signal, bar.session, "risk_sizing_requires_stop"))
+                    return
+                round_trip_cost = (
+                    costs.spread_total_pips + 2 * costs.slippage_pips_per_side
+                ) * costs.pip_size + 2 * costs.commission_usd_per_100k_eur / 100_000
+                if side == "SELL":
+                    round_trip_cost += reference * financing_annual_rate * maximum_holding_bars * 3600 / (365 * 24 * 3600)
+                risk_per_eur = stop_distance + round_trip_cost
+                if risk_per_eur <= 0:
+                    rejected.append(RejectedOrder(side, decision.reason, signal, bar.session, "nonpositive_risk_per_unit"))
+                    return
+                caps.append(equity * risk_fraction / risk_per_eur)
+            if not caps:
+                desired = cash / (entry_price + _commission(entry_price, 1.0, costs)) if side == "BUY" else equity / entry_price
+            else:
+                desired = min(caps)
+            quantity = _floor_to_step(desired, constraints.step_size)
+            if quantity <= 0:
+                rejected.append(RejectedOrder(side, decision.reason, signal, bar.session, "below_minimum_quantity"))
+                return
+            detail = _reject_quantity(quantity, reference, constraints)
+            if detail:
+                rejected.append(RejectedOrder(side, decision.reason, signal, bar.session, detail))
+                return
+            fill, detail = _exact_forex_fill(
+                side, quantity, reference, bar.session, signal, decision.reason,
+                costs, constraints, execution_type="market",
+            )
+        if fill is None:
+            rejected.append(RejectedOrder(side, decision.reason, signal, bar.session, detail or "rejected"))
+            return
+        quantity = fill.quantity
+        if side == "BUY":
+            cash -= quantity * fill.fill_price + fill.commission
+            if cash < 0 and cash > -1e-7:
+                cash = 0.0
+            if cash < 0:
+                raise ArithmeticError("cash balance became negative")
+            qty = quantity
+        else:
+            if not allow_short:
+                rejected.append(RejectedOrder(side, decision.reason, signal, bar.session, "short_not_enabled"))
+                return
+            cash += quantity * fill.fill_price - fill.commission
+            qty = -quantity
+        entry, entry_index = fill, index
+        fills.append(fill)
+        if decision.stop_price is not None:
+            position_stop = decision.stop_price
+        elif decision.stop_distance is not None:
+            position_stop = fill.fill_price - decision.stop_distance if qty > 0 else fill.fill_price + decision.stop_distance
+        else:
+            position_stop = None
+        if decision.target_price is not None:
+            position_target = decision.target_price
+        elif decision.target_distance is not None:
+            position_target = fill.fill_price + decision.target_distance if qty > 0 else fill.fill_price - decision.target_distance
+        else:
+            position_target = None
+        trailing_multiple = decision.trailing_atr_multiple
+        favorable_extreme = float(bar.open)
+        position_stop_reason = decision.stop_reason or "exp010_stop_loss"
+        position_target_reason = decision.target_reason or "exp010_take_profit"
+
     for i, bar in enumerate(data):
         if expected_interval_seconds is not None and previous_bar is not None:
-            elapsed = (
-                _bar_datetime(bar.session) - _bar_datetime(previous_bar.session)
-            ).total_seconds()
+            previous_time, current_time = _bar_datetime(previous_bar.session), _bar_datetime(bar.session)
+            elapsed = (current_time - previous_time).total_seconds()
             if elapsed != expected_interval_seconds:
                 if pending is not None:
-                    side, signal, reason = pending
+                    decision, signal = pending
+                    if decision.action == "BUY" or (decision.action == "SELL" and qty == 0):
+                        side = decision.action
+                    else:
+                        side = "SELL" if qty > 0 else "BUY"
                     rejected.append(
                         RejectedOrder(
-                            side, reason, signal, bar.session,
+                            side, decision.reason, signal, bar.session,
                             "cancelled_due_to_noncontiguous_bar",
                         )
                     )
                     pending = None
-                signal_buffer = []
+                preserve = preserve_history_gap(previous_time, current_time) if preserve_history_gap else False
+                if not preserve:
+                    signal_buffer = []
         if pending is not None:
-            side, signal, reason = pending
-            if side == "BUY" and qty == 0:
-                fill, detail = _buy(cash, float(bar.open), bar.session, signal, reason, costs, constraints)
-                if fill is None:
-                    rejected.append(RejectedOrder(side, reason, signal, bar.session, detail or "rejected"))
-                else:
-                    cash -= fill.quantity * fill.fill_price + fill.commission
-                    if cash < 0 and cash > -1e-7:
-                        cash = 0.0
-                    if cash < 0:
-                        raise ArithmeticError("cash balance became negative")
-                    qty, entry, entry_index = fill.quantity, fill, i
-                    fills.append(fill)
-            elif side == "SELL" and qty > 0 and entry is not None:
-                fill, detail = _sell(qty, entry, float(bar.open), bar.session, signal, reason, costs, constraints)
-                if fill is None:
-                    rejected.append(RejectedOrder(side, reason, signal, bar.session, detail or "rejected"))
-                else:
-                    cash += qty * fill.fill_price - fill.commission
-                    trades.append(_trade(entry, fill))
-                    fills.append(fill)
-                    qty, entry, entry_index = 0.0, None, None
+            decision, signal = pending
+            if qty == 0 and decision.action in ("BUY", "SELL"):
+                open_position(decision, signal, bar, i)
+            elif qty != 0 and (decision.action == "EXIT" or (decision.action == "SELL" and qty > 0) or (decision.action == "BUY" and qty < 0)):
+                close_position(float(bar.open), bar.session, signal, decision.reason)
             else:
-                rejected.append(RejectedOrder(side, reason, signal, bar.session, "position_state_mismatch"))
+                side = "BUY" if decision.action == "BUY" else "SELL"
+                rejected.append(RejectedOrder(side, decision.reason, signal, bar.session, "position_state_mismatch"))
             pending = None
 
-        final_bar = i == len(data) - 1
-        if final_bar and qty > 0 and entry is not None:
-            fill, detail = _sell(qty, entry, float(bar.close), bar.close_time or bar.session, None, "end_of_test", costs, constraints)
-            if fill is None:
-                rejected.append(RejectedOrder("SELL", "end_of_test", None, bar.session, detail or "rejected"))
+        if qty != 0 and isinstance(costs, ForexCostModel) and entry is not None:
+            spread = costs.spread_total_pips * costs.pip_size
+            stop_hit = target_hit = False
+            if qty > 0:
+                stop_hit = position_stop is not None and (bar.open <= position_stop or bar.low <= position_stop)
+                target_hit = position_target is not None and (bar.open >= position_target or bar.high >= position_target)
+                if stop_hit:
+                    gap_through = bar.open <= position_stop
+                    stop_ref = float(bar.open) if gap_through else position_stop
+                    fill_time = bar.session if gap_through else (bar.close_time or bar.session)
+                    close_position(stop_ref, fill_time, bar.session, position_stop_reason or "exp010_stop_loss", funding_end=_bar_datetime(bar.close_time or bar.session))
+                elif target_hit:
+                    close_position(position_target, bar.close_time or bar.session, bar.session, position_target_reason or "exp010_take_profit", execution_type="limit")
             else:
-                cash += qty * fill.fill_price - fill.commission
-                trades.append(_trade(entry, fill))
-                fills.append(fill)
-                qty, entry, entry_index = 0.0, None, None
-        curve.append(EquityPoint(bar.session, cash, qty, _marked_equity(cash, qty, float(bar.close), costs)))
+                ask_open, ask_high, ask_low = bar.open + spread, bar.high + spread, bar.low + spread
+                stop_hit = position_stop is not None and (ask_open >= position_stop or ask_high >= position_stop)
+                target_hit = position_target is not None and (ask_open <= position_target or ask_low <= position_target)
+                if stop_hit:
+                    gap_through = ask_open >= position_stop
+                    stop_ref = float(bar.open) if gap_through else position_stop - spread
+                    fill_time = bar.session if gap_through else (bar.close_time or bar.session)
+                    close_position(stop_ref, fill_time, bar.session, position_stop_reason or "exp010_stop_loss", funding_end=_bar_datetime(bar.close_time or bar.session))
+                elif target_hit:
+                    close_position(position_target - spread, bar.close_time or bar.session, bar.session, position_target_reason or "exp010_take_profit", execution_type="limit")
+
+        if qty < 0 and entry is not None and isinstance(costs, ForexCostModel):
+            spread = costs.spread_total_pips * costs.pip_size
+            mark_time = _bar_datetime(bar.close_time or bar.session)
+            accrued = _short_financing_cost(entry, mark_time, financing_annual_rate)
+            adverse_equity = _marked_equity(
+                cash, qty, float(bar.high), costs, financing_cost=accrued,
+            )
+            adverse_notional = abs(qty) * (float(bar.high) + spread)
+            if adverse_equity <= 0 or adverse_notional > adverse_equity + 1e-8:
+                close_position(
+                    float(bar.high), bar.close_time or bar.session, bar.session,
+                    "margin_liquidation", funding_end=mark_time,
+                )
+
+        final_bar = i == len(data) - 1
+        if final_bar and qty != 0 and entry is not None:
+            close_position(float(bar.close), bar.close_time or bar.session, None, "end_of_test", funding_end=_bar_datetime(bar.close_time or bar.session))
+        mark_funding = _short_financing_cost(entry, _bar_datetime(bar.close_time or bar.session), financing_annual_rate) if qty < 0 and entry else 0.0
+        curve.append(EquityPoint(bar.session, cash, qty, _marked_equity(cash, qty, float(bar.close), costs, financing_cost=mark_funding)))
         if final_bar:
             previous_bar = bar
             continue
@@ -664,21 +917,47 @@ def run_backtest(
                 SignalDecision("SELL", "sma_cross") if qty > 0 and down else None
             )
         else:
-            history = tuple(signal_buffer + [bar]) if expected_interval_seconds is not None else prefix + data[:i + 1]
+            if expected_interval_seconds is not None:
+                if i == 0 and full_prefix and signal_history_limit is not None:
+                    history = full_prefix + (bar,)
+                else:
+                    history = tuple(signal_buffer + [bar])
+            else:
+                history = prefix + data[:i + 1]
             bars_held = i - entry_index + 1 if entry_index is not None else 0
-            decision = signal_policy(history, qty > 0, bars_held)
+            position_state: bool | Side | None = ("BUY" if qty > 0 else "SELL" if qty < 0 else None) if allow_short else qty > 0
+            decision = signal_policy(history, position_state, bars_held)
             if decision is not None and not isinstance(decision, SignalDecision):
                 raise ValueError("signal policy must return SignalDecision or None")
 
         if decision is not None:
             if qty == 0 and decision.action == "BUY":
-                pending = (decision.action, bar.session, decision.reason)
-            elif qty > 0 and decision.action == "SELL":
-                pending = (decision.action, bar.session, decision.reason)
+                pending = (decision, bar.session)
+            elif qty == 0 and decision.action == "SELL" and allow_short:
+                pending = (decision, bar.session)
+            elif qty > 0 and (decision.action == "EXIT" or decision.action == "SELL"):
+                pending = (decision, bar.session)
+            elif qty < 0 and (decision.action == "EXIT" or decision.action == "BUY"):
+                pending = (decision, bar.session)
+
+            if qty != 0 and decision.trailing_atr_multiple is not None and decision.stop_distance is not None:
+                multiple = decision.trailing_atr_multiple
+                atr = decision.stop_distance
+                if qty > 0:
+                    favorable_extreme = max(favorable_extreme or bar.high, bar.high)
+                    candidate_stop = favorable_extreme - multiple * atr
+                    position_stop = max(position_stop, candidate_stop) if position_stop is not None else candidate_stop
+                else:
+                    spread = costs.spread_total_pips * costs.pip_size if isinstance(costs, ForexCostModel) else 0.0
+                    favorable_extreme = min(favorable_extreme or (bar.low + spread), bar.low + spread)
+                    candidate_stop = favorable_extreme + multiple * atr
+                    position_stop = min(position_stop, candidate_stop) if position_stop is not None else candidate_stop
         if expected_interval_seconds is not None:
             signal_buffer.append(bar)
+            if signal_history_limit is not None and len(signal_buffer) > signal_history_limit:
+                del signal_buffer[:-signal_history_limit]
         previous_bar = bar
-    return _result(initial, cash, qty, fills, rejected, trades, curve)
+    return _result(initial, cash, qty, fills, rejected, trades, curve, financing_costs=financing_costs)
 
 
 def _simple_rsi(history: Sequence[Bar], period: int) -> float | None:
@@ -705,6 +984,323 @@ def _mean_quote_volume(bars: Sequence[Bar]) -> float | None:
     if not bars or any(bar.quote_volume is None for bar in bars):
         return None
     return fmean(float(bar.quote_volume) for bar in bars)
+
+
+def _trl009_weekly_history_gap(previous: datetime, current: datetime) -> bool:
+    """Retain indicator state only across the ordinary Friday-to-Sunday FX closure."""
+    new_york = ZoneInfo("America/New_York")
+    prior_local, current_local = previous.astimezone(new_york), current.astimezone(new_york)
+    elapsed = (current - previous).total_seconds()
+    return (
+        prior_local.weekday() == 4 and prior_local.hour == 16
+        and current_local.weekday() == 6 and current_local.hour in (17, 18)
+        and 47 * 3600 <= elapsed <= 50 * 3600
+    )
+
+
+def _trl009_contiguous_suffix(history: Sequence[Bar]) -> tuple[Bar, ...]:
+    if not history:
+        return ()
+    start = len(history) - 1
+    while start > 0:
+        previous = _bar_datetime(history[start - 1].session)
+        current = _bar_datetime(history[start].session)
+        if (current - previous).total_seconds() == 3600 or _trl009_weekly_history_gap(previous, current):
+            start -= 1
+        else:
+            break
+    return tuple(history[start:])
+
+
+def make_trl009_policy(experiment_id: str, parameters: dict, *, spread_pips: float = 1.0) -> SignalPolicy:
+    """Construct one preregistered TRL-009 policy; no parameter search is performed."""
+    if experiment_id == "EXP-010":
+        management = str(parameters["management"])
+        if management not in ("A", "B"):
+            raise ValueError("EXP-010 management must be A or B")
+        state = None
+
+        def new_state() -> dict:
+            return {
+                "last_time": None, "last_session": None, "bars": [], "true_ranges": [],
+                "ema": {period: None for period in (12, 21, 26, 81, 200)},
+                "seed": {period: [] for period in (12, 21, 26, 81, 200)},
+                "macd_main": None, "macd_signal": None, "macd_signal_seed": [],
+                "stoch_raw": [], "stoch_main": [], "latest": None,
+            }
+
+        def update_ema(ema_state: dict, seed_state: dict, period: int, value: float) -> float | None:
+            current = ema_state[period]
+            if current is None:
+                seed_state[period].append(value)
+                if len(seed_state[period]) < period:
+                    return None
+                current = fmean(seed_state[period])
+                ema_state[period] = current
+                return current
+            current = (2.0 / (period + 1)) * value + (1.0 - 2.0 / (period + 1)) * current
+            ema_state[period] = current
+            return current
+
+        def process(history: Sequence[Bar]) -> dict | None:
+            nonlocal state
+            if state is None:
+                state = new_state()
+                pending_bars = history
+            else:
+                last_session = state["last_session"]
+                if last_session is None:
+                    pending_bars = history
+                elif history and history[-1].session == last_session:
+                    pending_bars = ()
+                elif len(history) >= 2 and history[-2].session == last_session:
+                    pending_bars = history[-1:]
+                else:
+                    positions = [index for index, item in enumerate(history) if item.session == last_session]
+                    if positions:
+                        pending_bars = history[positions[-1] + 1:]
+                    elif history and _bar_datetime(history[-1].session) > state["last_time"]:
+                        pending_bars = history[-1:]
+                    else:
+                        pending_bars = ()
+            for bar in pending_bars:
+                current_time = _bar_datetime(bar.session)
+                last_time = state["last_time"]
+                if last_time is not None and current_time <= last_time:
+                    continue
+                if last_time is not None:
+                    elapsed = (current_time - last_time).total_seconds()
+                    if elapsed != 3600 and not _trl009_weekly_history_gap(last_time, current_time):
+                        state = new_state()
+                bars = state["bars"]
+                prior = bars[-1] if bars else None
+                previous_ema21, previous_ema81 = state["ema"][21], state["ema"][81]
+                previous_macd, previous_macd_signal = state["macd_main"], state["macd_signal"]
+                ema12 = update_ema(state["ema"], state["seed"], 12, bar.close)
+                ema21 = update_ema(state["ema"], state["seed"], 21, bar.close)
+                ema26 = update_ema(state["ema"], state["seed"], 26, bar.close)
+                ema81 = update_ema(state["ema"], state["seed"], 81, bar.close)
+                ema200 = update_ema(state["ema"], state["seed"], 200, bar.close)
+                macd_main = ema12 - ema26 if ema12 is not None and ema26 is not None else None
+                if macd_main is None:
+                    macd_signal = None
+                elif state["macd_signal"] is None:
+                    state["macd_signal_seed"].append(macd_main)
+                    if len(state["macd_signal_seed"]) == 9:
+                        macd_signal = fmean(state["macd_signal_seed"])
+                        state["macd_signal"] = macd_signal
+                    else:
+                        macd_signal = None
+                else:
+                    macd_signal = (2.0 / 10) * macd_main + (8.0 / 10) * state["macd_signal"]
+                    state["macd_signal"] = macd_signal
+                state["macd_main"] = macd_main
+                if prior is not None:
+                    state["true_ranges"].append(max(
+                        bar.high - bar.low,
+                        abs(bar.high - prior.close),
+                        abs(bar.low - prior.close),
+                    ))
+                if len(state["true_ranges"]) > 256:
+                    del state["true_ranges"][:-256]
+                raw_stoch = None
+                lookback = bars[-9:] + [bar]
+                if len(lookback) == 10:
+                    low, high = min(item.low for item in lookback), max(item.high for item in lookback)
+                    raw_stoch = 50.0 if high == low else 100.0 * (bar.close - low) / (high - low)
+                    state["stoch_raw"].append(raw_stoch)
+                    state["stoch_raw"] = state["stoch_raw"][-5:]
+                stoch_main = fmean(state["stoch_raw"]) if len(state["stoch_raw"]) == 5 else None
+                if stoch_main is not None:
+                    state["stoch_main"].append(stoch_main)
+                    state["stoch_main"] = state["stoch_main"][-3:]
+                stoch_signal = fmean(state["stoch_main"]) if len(state["stoch_main"]) == 3 else None
+                atr = fmean(state["true_ranges"][-14:]) if len(state["true_ranges"]) >= 14 else None
+                ema_up = (
+                    previous_ema21 is not None and previous_ema81 is not None
+                    and ema21 is not None and ema81 is not None
+                    and previous_ema21 <= previous_ema81 and ema21 > ema81
+                )
+                ema_down = (
+                    previous_ema21 is not None and previous_ema81 is not None
+                    and ema21 is not None and ema81 is not None
+                    and previous_ema21 >= previous_ema81 and ema21 < ema81
+                )
+                macd_up = (
+                    previous_macd is not None and previous_macd_signal is not None
+                    and macd_main is not None and macd_signal is not None
+                    and previous_macd <= previous_macd_signal and macd_main > macd_signal
+                )
+                macd_down = (
+                    previous_macd is not None and previous_macd_signal is not None
+                    and macd_main is not None and macd_signal is not None
+                    and previous_macd >= previous_macd_signal and macd_main < macd_signal
+                )
+                buy = ema_up and macd_up and stoch_main is not None and stoch_main >= 80.0
+                sell = ema_down and macd_down and stoch_main is not None and stoch_main <= 20.0
+                state["bars"].append(bar)
+                if len(state["bars"]) > 16:
+                    del state["bars"][:-16]
+                state["last_time"] = current_time
+                state["last_session"] = bar.session
+                state["latest"] = {
+                    "bar": bar, "atr": atr, "ema200": ema200,
+                    "buy": bool(buy), "sell": bool(sell), "stochastic_main": stoch_main,
+                    "stochastic_signal": stoch_signal,
+                }
+            return state["latest"]
+
+        def policy(history: Sequence[Bar], position: bool | Side | None, bars_held: int) -> SignalDecision | None:
+            current = process(history)
+            if current is None:
+                return None
+            atr, bar = current["atr"], current["bar"]
+            is_long = position is True or position == "BUY"
+            is_short = position == "SELL"
+            if is_long or is_short:
+                if bars_held >= 168:
+                    return SignalDecision("EXIT", "exp010_time_exit")
+                if (is_long and current["sell"]) or (is_short and current["buy"]):
+                    return SignalDecision("EXIT", "exp010_opposite_signal_exit")
+                if management == "B" and atr is not None:
+                    return SignalDecision("HOLD", "exp010_stop_loss", stop_distance=atr, trailing_atr_multiple=3.0)
+                return SignalDecision("HOLD", "exp010_stop_loss")
+            if atr is None:
+                return None
+            if current["buy"]:
+                strength = "strong" if current["ema200"] is not None and bar.close > current["ema200"] else "weak"
+                return SignalDecision(
+                    "BUY", f"exp010_long_{strength}", stop_distance=2.0 * atr,
+                    target_distance=3.0 * atr if management == "A" else None,
+                    trailing_atr_multiple=3.0 if management == "B" else None,
+                    stop_reason="exp010_stop_loss", target_reason="exp010_take_profit",
+                )
+            if current["sell"]:
+                strength = "strong" if current["ema200"] is not None and bar.close < current["ema200"] else "weak"
+                return SignalDecision(
+                    "SELL", f"exp010_short_{strength}", stop_distance=2.0 * atr,
+                    target_distance=3.0 * atr if management == "A" else None,
+                    trailing_atr_multiple=3.0 if management == "B" else None,
+                    stop_reason="exp010_stop_loss", target_reason="exp010_take_profit",
+                )
+            return None
+        return policy
+
+    if experiment_id == "EXP-011":
+        session_name = str(parameters["session"])
+        if session_name not in ("LONDON", "NEW_YORK"):
+            raise ValueError("EXP-011 session must be LONDON or NEW_YORK")
+        window = "Europe/London" if session_name == "LONDON" else "America/New_York"
+        zone = ZoneInfo(window)
+        range_zone = ZoneInfo("Europe/London")
+        spread = spread_pips * 0.0001
+        range_hours = tuple(range(8)) if session_name == "LONDON" else tuple(range(8, 12))
+        attempted_dates: set[date] = set()
+        active_date: date | None = None
+
+        def policy(history: Sequence[Bar], position: bool | Side | None, bars_held: int) -> SignalDecision | None:
+            nonlocal active_date
+            current = history[-1]
+            stamp = _bar_datetime(current.session)
+            local = stamp.astimezone(zone)
+            session_date = local.date()
+            if position is not None and position is not False:
+                if active_date is not None and (session_date != active_date or local.hour >= 11):
+                    active_date = None
+                    return SignalDecision("EXIT", "exp011_time_exit")
+                return None
+            if active_date is not None:
+                active_date = None
+            if session_date in attempted_dates or local.hour not in (8, 9, 10):
+                return None
+            bars = _trl009_contiguous_suffix(history)
+            selected = []
+            for item in bars:
+                item_time = _bar_datetime(item.session)
+                range_local = item_time.astimezone(range_zone)
+                if range_local.date() == session_date and range_local.hour in range_hours:
+                    if _bar_datetime(item.close_time or item.session) <= stamp:
+                        selected.append((range_local.hour, item))
+            by_hour = {hour: item for hour, item in selected}
+            if tuple(sorted(by_hour)) != range_hours or len(selected) != len(range_hours):
+                return None
+            range_bars = [by_hour[hour] for hour in range_hours]
+            if any(
+                (_bar_datetime(range_bars[i].session) - _bar_datetime(range_bars[i - 1].session)).total_seconds() != 3600
+                for i in range(1, len(range_bars))
+            ):
+                return None
+            range_high = max(item.high for item in range_bars)
+            range_low = min(item.low for item in range_bars)
+            if current.close > range_high:
+                attempted_dates.add(session_date)
+                active_date = session_date
+                if session_name == "LONDON":
+                    reason = "exp011_london_breakout"
+                else:
+                    reason = "exp011_ny_breakout"
+                return SignalDecision(
+                    "BUY", reason, stop_price=range_low,
+                    stop_reason="exp011_stop_loss",
+                )
+            if current.close < range_low:
+                attempted_dates.add(session_date)
+                active_date = session_date
+                reason = "exp011_london_breakout" if session_name == "LONDON" else "exp011_ny_breakout"
+                return SignalDecision(
+                    "SELL", reason, stop_price=range_high + spread,
+                    stop_reason="exp011_stop_loss",
+                )
+            return None
+        return policy
+
+    if experiment_id == "EXP-012":
+        shock_multiple = float(parameters["shock_multiple"])
+        if shock_multiple not in (2.0, 3.0):
+            raise ValueError("EXP-012 shock_multiple must be one of the two frozen values 2 or 3")
+        spread = spread_pips * 0.0001
+
+        def policy(history: Sequence[Bar], position: bool | Side | None, bars_held: int) -> SignalDecision | None:
+            if position is not None and position is not False:
+                if bars_held >= 12:
+                    return SignalDecision("EXIT", "exp012_time_exit")
+                return None
+            bars = _trl009_contiguous_suffix(history)
+            if len(bars) < 50:
+                return None
+            true_ranges = [
+                _true_range_at(bars, index) for index in range(1, len(bars))
+            ]
+            prior_48 = true_ranges[-49:-1]
+            prior_14 = true_ranges[-15:-1]
+            if len(prior_48) != 48 or len(prior_14) != 14:
+                return None
+            typical = median(prior_48)
+            atr = fmean(prior_14)
+            if typical <= 0 or atr <= 0:
+                return None
+            current = bars[-1]
+            current_range = current.high - current.low
+            if current_range <= 0 or _true_range_at(bars, len(bars) - 1) < shock_multiple * typical:
+                return None
+            close_location = (current.close - current.low) / current_range
+            midpoint = (current.high + current.low) / 2.0
+            if current.close < current.open and close_location <= 0.20:
+                return SignalDecision(
+                    "BUY", "exp012_shock_reversal", stop_distance=1.5 * atr,
+                    target_price=midpoint, stop_reason="exp012_stop_loss",
+                    target_reason="exp012_midpoint_target",
+                )
+            if current.close > current.open and close_location >= 0.80:
+                return SignalDecision(
+                    "SELL", "exp012_shock_reversal", stop_distance=1.5 * atr,
+                    target_price=midpoint + spread, stop_reason="exp012_stop_loss",
+                    target_reason="exp012_midpoint_target",
+                )
+            return None
+        return policy
+
+    raise ValueError(f"unknown TRL-009 experiment: {experiment_id}")
 
 
 def make_exp_strategy_policy(experiment_id: str, parameters: dict) -> SignalPolicy:
@@ -999,8 +1595,8 @@ def compute_window_metrics(result: BacktestResult, *, start_session: date, end_s
         fsum(wins) / abs(fsum(losses)) if losses else None,
         fmean(t.net_pnl for t in trades) if trades else None,
         100 * len(wins) / len(trades) if trades else None,
-        100 * sum(p.quantity > 0 for p in points) / len(points),
-        fsum(_fill_cost(f) for f in fills),
+        100 * sum(p.quantity != 0 for p in points) / len(points),
+        fsum(_fill_cost(f) for f in fills) + fsum(trade.financing_cost for trade in trades),
     )
 
 
@@ -1442,6 +2038,25 @@ TRL008F_COSTS = {
     "stress_double_all_costs": ForexCostModel(2.0, 0.6, 7.00),
 }
 TRL008F_CONSTRAINTS = QuantityConstraints(min_quantity=1000, step_size=1000)
+TRL009_COSTS = TRL008F_COSTS
+TRL009_CONFIGS = {
+    "EXP-010": (
+        {"config_id": "A", "parameters": {"management": "A"}},
+        {"config_id": "B", "parameters": {"management": "B"}},
+    ),
+    "EXP-011": (
+        {"config_id": "LONDON", "parameters": {"session": "LONDON"}},
+        {"config_id": "NEW_YORK", "parameters": {"session": "NEW_YORK"}},
+    ),
+    "EXP-012": (
+        {"config_id": "SHOCK_2", "parameters": {"shock_multiple": 2.0}},
+        {"config_id": "SHOCK_3", "parameters": {"shock_multiple": 3.0}},
+    ),
+}
+TRL009_CONSTRAINTS = QuantityConstraints(min_quantity=1000, step_size=1000)
+TRL009_RISK_FRACTION = 0.005
+TRL009_MAX_NOTIONAL_FRACTION = 0.5
+TRL009_FINANCING_RATES = {"base": 0.05, "stress_double_all_costs": 0.10}
 
 
 def _trade_duration_summary(result: BacktestResult) -> dict:
@@ -1788,11 +2403,15 @@ def _trl008f_is_tradable(timestamp: datetime) -> bool:
     return False
 
 
-def _trl008f_load_market_bars(dataset_dir: str | Path) -> tuple[tuple[Bar, ...], dict]:
+def _trl008f_load_market_bars(
+    dataset_dir: str | Path, *, years: Sequence[int] = tuple(range(2018, 2023))
+) -> tuple[tuple[Bar, ...], dict]:
     root = Path(dataset_dir)
     all_bars: list[Bar] = []
     annual = {}
-    for year in range(2018, 2023):
+    for year in years:
+        if year < 2018 or year > 2022:
+            raise ValueError("HistData campaign access is limited to 2018-2022")
         fmt = "ASCII" if year == 2020 else "MT"
         archive_path = root / f"HISTDATA_COM_{fmt}_EURUSD_M1{year}.zip"
         m1_bars = load_histdata_m1_year_from_zip(archive_path, year=year)
@@ -1973,6 +2592,472 @@ def _trl008f_validation_gates(base: dict, stress: dict, benchmark_base: dict, be
     return {"gates": gates, "classification": classification}
 
 
+def _trl009_direction_metrics(result: BacktestResult) -> dict:
+    output = {}
+    for direction, entry_side in (("long", "BUY"), ("short", "SELL")):
+        trades = [trade for trade in result.trades if trade.entry.side == entry_side]
+        output[direction] = {
+            "trade_count": len(trades),
+            "gross_pnl_usd": fsum(trade.gross_pnl for trade in trades),
+            "net_pnl_usd": fsum(trade.net_pnl for trade in trades),
+            "win_rate_pct": 100 * sum(trade.net_pnl > 0 for trade in trades) / len(trades) if trades else None,
+            "profit_factor": (
+                fsum(trade.net_pnl for trade in trades if trade.net_pnl > 0)
+                / abs(fsum(trade.net_pnl for trade in trades if trade.net_pnl < 0))
+                if any(trade.net_pnl < 0 for trade in trades) else None
+            ),
+            "financing_cost_usd": fsum(trade.financing_cost for trade in trades),
+        }
+    return output
+
+
+def _trl009_accounting_reconciliation(result: BacktestResult, bars: Sequence[Bar] = ()) -> dict:
+    def close_enough(left: float, right: float) -> bool:
+        return abs(left - right) <= max(1e-7, 1e-10 * max(abs(left), abs(right), 1.0))
+
+    trade_checks = []
+    for trade in result.trades:
+        entry, exit_fill = trade.entry, trade.exit
+        if entry.side == "BUY" and exit_fill.side == "SELL":
+            gross = entry.quantity * (exit_fill.reference_price - entry.reference_price)
+        elif entry.side == "SELL" and exit_fill.side == "BUY":
+            gross = entry.quantity * (entry.reference_price - exit_fill.reference_price)
+        else:
+            gross = float("nan")
+        costs = (
+            abs(entry.fill_price - entry.reference_price) * entry.quantity + entry.commission
+            + abs(exit_fill.fill_price - exit_fill.reference_price) * exit_fill.quantity + exit_fill.commission
+            + trade.financing_cost
+        )
+        trade_checks.append(
+            isfinite(gross) and close_enough(gross, trade.gross_pnl)
+            and close_enough(costs, trade.total_costs)
+            and close_enough(gross - costs, trade.net_pnl)
+            and close_enough(entry.quantity, exit_fill.quantity)
+        )
+    fill_costs = fsum(
+        abs(fill.fill_price - fill.reference_price) * fill.quantity + fill.commission
+        for fill in result.fills
+    )
+    financing = fsum(trade.financing_cost for trade in result.trades)
+    terminal_flat = result.equity_curve[-1].quantity == 0
+    closes = {bar.session: bar.close for bar in bars}
+    observed_leverage = [
+        abs(point.quantity) * closes[point.session] / point.equity
+        for point in result.equity_curve
+        if point.session in closes and point.equity > 0
+    ]
+    checks = {
+        "every_trade_pnl_and_costs_reconcile": all(trade_checks),
+        "fills_pair_with_completed_trades": len(result.fills) == 2 * len(result.trades),
+        "terminal_position_is_flat": terminal_flat,
+        "final_equity_equals_starting_equity_plus_net_trade_pnl": terminal_flat and close_enough(
+            result.final_capital,
+            result.initial_capital + fsum(trade.net_pnl for trade in result.trades),
+        ),
+        "total_costs_reconcile_including_financing": close_enough(result.total_costs, fill_costs + financing),
+        "equity_never_negative": all(point.equity >= -1e-7 for point in result.equity_curve),
+        "mark_to_market_exposure_within_1_to_1": max(observed_leverage, default=0.0) <= 1.0 + 1e-9,
+    }
+    return {
+        "checks": checks,
+        "passed": all(checks.values()),
+        "recalculated_fill_costs_usd": fill_costs,
+        "recalculated_financing_costs_usd": financing,
+        "trade_count": len(result.trades),
+        "fill_count": len(result.fills),
+        "maximum_mark_to_market_exposure_fraction": max(observed_leverage, default=0.0),
+    }
+
+
+def _trl009_run_record(result: BacktestResult, *, start: date, end: date, bars: Sequence[Bar]) -> dict:
+    record = _trl008f_run_record(result, start=start, end=end, bars=bars)
+    record["directional_results"] = _trl009_direction_metrics(result)
+    record["diagnostics"]["financing_costs_usd"] = result.financing_costs
+    record["diagnostics"]["terminal_flat"] = result.equity_curve[-1].quantity == 0
+    record["diagnostics"]["maximum_absolute_quantity"] = max(
+        (abs(point.quantity) for point in result.equity_curve), default=0.0
+    )
+    close_by_session = {bar.session: bar.close for bar in bars}
+    exposure_fractions = [
+        abs(point.quantity) * close_by_session[point.session] / point.equity
+        for point in result.equity_curve if point.session in close_by_session and point.equity > 0
+    ]
+    record["metrics"]["mean_gross_notional_to_equity_fraction"] = (
+        fmean(exposure_fractions) if exposure_fractions else 0.0
+    )
+    record["metrics"]["maximum_gross_notional_to_equity_fraction"] = (
+        max(exposure_fractions, default=0.0)
+    )
+    record["diagnostics"]["accounting_reconciliation"] = _trl009_accounting_reconciliation(result, bars)
+    return record
+
+
+def _trl009_static_benchmark(
+    bars: Sequence[Bar], *, direction: str, costs: ForexCostModel, initial_capital: float,
+    start: date, end: date, financing_annual_rate: float,
+) -> dict:
+    if direction not in ("long", "short"):
+        raise ValueError("benchmark direction must be long or short")
+    first_session = bars[0].session
+    action: DecisionAction = "BUY" if direction == "long" else "SELL"
+
+    def policy(history: Sequence[Bar], position: bool | Side | None, bars_held: int) -> SignalDecision | None:
+        if position is None or position is False:
+            if history[-1].session == first_session:
+                return SignalDecision(action, "trl009_static_benchmark")
+        return None
+
+    result = run_backtest(
+        bars, initial_capital=initial_capital, costs=costs,
+        constraints=TRL009_CONSTRAINTS, signal_policy=policy,
+        expected_interval_seconds=3600, signal_history_limit=256,
+        allow_short=True, max_notional_fraction=TRL009_MAX_NOTIONAL_FRACTION,
+        financing_annual_rate=financing_annual_rate if direction == "short" else 0.0,
+    )
+    return _trl009_run_record(result, start=start, end=end, bars=bars)
+
+
+def _trl009_development_gates(
+    base: dict, stress: dict, benchmark_base: dict, *, accounting_verified: bool,
+) -> dict:
+    benchmark_dd_floor = min(
+        benchmark_base[direction]["metrics"]["max_drawdown_pct"]
+        for direction in ("long", "short")
+    )
+    gates = {
+        "technical_accounting_reconciliation_passes_both_cost_scenarios": accounting_verified,
+        "at_least_30_completed_trades_in_both_cost_scenarios": (
+            base["trade_count"] >= 30 and stress["trade_count"] >= 30
+        ),
+        "positive_net_return_in_both_cost_scenarios": (
+            base["net_return_pct"] > 0 and stress["net_return_pct"] > 0
+        ),
+        "profit_factor_gt_1_in_both_cost_scenarios": (
+            base["profit_factor"] is not None and base["profit_factor"] > 1
+            and stress["profit_factor"] is not None and stress["profit_factor"] > 1
+        ),
+        "base_drawdown_below_both_static_directional_benchmarks": (
+            base["max_drawdown_pct"] < benchmark_dd_floor
+        ),
+    }
+    return {
+        "gates": gates,
+        "eligible_for_validation": all(gates.values()),
+        "base_benchmark_drawdown_limit_pct": benchmark_dd_floor,
+    }
+
+
+def _trl009_select_development(experiments: dict, benchmark_base: dict) -> list[dict]:
+    selected = []
+    for experiment_id, experiment in experiments.items():
+        eligible = []
+        for config_id, configuration in experiment["configurations"].items():
+            base = configuration["cost_scenarios"]["base"]["metrics"]
+            stress = configuration["cost_scenarios"]["stress_double_all_costs"]["metrics"]
+            accounting_verified = all(
+                configuration["cost_scenarios"][scenario]["diagnostics"]["accounting_reconciliation"]["passed"]
+                for scenario in TRL009_COSTS
+            )
+            decision = _trl009_development_gates(
+                base, stress, benchmark_base, accounting_verified=accounting_verified,
+            )
+            configuration["development_gates"] = decision
+            if decision["eligible_for_validation"]:
+                eligible.append(config_id)
+        if eligible:
+            config_id = sorted(
+                eligible,
+                key=lambda candidate: (
+                    -experiments[experiment_id]["configurations"][candidate]["cost_scenarios"]["stress_double_all_costs"]["metrics"]["net_return_pct"],
+                    experiments[experiment_id]["configurations"][candidate]["cost_scenarios"]["stress_double_all_costs"]["metrics"]["max_drawdown_pct"],
+                    candidate,
+                ),
+            )[0]
+            selected.append({"experiment_id": experiment_id, "config_id": config_id})
+            experiment["selection"] = {
+                "eligible_config_ids": eligible,
+                "selected_config_id": config_id,
+                "tie_break": "highest stress net return, then lower stress max drawdown, then config ID",
+            }
+        else:
+            experiment["selection"] = {
+                "eligible_config_ids": [],
+                "selected_config_id": None,
+                "tie_break": "not applied; no configuration passed every development gate",
+            }
+    return selected
+
+
+def _trl009_validation_gates(
+    base: dict, stress: dict, benchmarks: dict, *, accounting_verified: bool,
+) -> dict:
+    dd_checks = {
+        scenario: all(
+            metrics["max_drawdown_pct"] < benchmarks[scenario][direction]["metrics"]["max_drawdown_pct"]
+            for direction in ("long", "short")
+        )
+        for scenario, metrics in (("base", base), ("stress_double_all_costs", stress))
+    }
+    gates = {
+        "technical_accounting_reconciliation_passes_both_cost_scenarios": accounting_verified,
+        "at_least_30_completed_trades_in_both_cost_scenarios": (
+            base["trade_count"] >= 30 and stress["trade_count"] >= 30
+        ),
+        "positive_net_return_in_both_cost_scenarios": (
+            base["net_return_pct"] > 0 and stress["net_return_pct"] > 0
+        ),
+        "profit_factor_gt_1_in_both_cost_scenarios": (
+            base["profit_factor"] is not None and base["profit_factor"] > 1
+            and stress["profit_factor"] is not None and stress["profit_factor"] > 1
+        ),
+        "drawdown_below_both_directional_benchmarks_under_both_cost_scenarios": all(dd_checks.values()),
+    }
+    if not gates["at_least_30_completed_trades_in_both_cost_scenarios"]:
+        classification = "INCONCLUDENTE"
+    elif all(gates.values()):
+        classification = "CANDIDATA PRELIMINARE"
+    else:
+        classification = "SCARTATA"
+    return {"gates": gates, "directional_drawdown_checks": dd_checks, "classification": classification}
+
+
+def run_trl009_development(dataset_dir: str | Path, *, initial_capital: float = 10_000.0) -> dict:
+    """Run only the frozen 2018-2020 development stage; validation years remain unopened."""
+    dev_start, dev_end = TRL008F_WINDOWS["development"]
+    bars, annual_data = _trl008f_load_market_bars(dataset_dir, years=(2018, 2019, 2020))
+    development_bars = tuple(
+        bar for bar in bars if dev_start <= _bar_datetime(bar.session).date() <= dev_end
+    )
+    if not development_bars:
+        raise ValueError("TRL-009 development window has no eligible H1 bars")
+    benchmarks = {
+        scenario: {
+            direction: _trl009_static_benchmark(
+                development_bars, direction=direction, costs=costs,
+                initial_capital=initial_capital, start=dev_start, end=dev_end,
+                financing_annual_rate=TRL009_FINANCING_RATES[scenario],
+            )
+            for direction in ("long", "short")
+        }
+        for scenario, costs in TRL009_COSTS.items()
+    }
+    experiments = {}
+    for experiment_id, configurations in TRL009_CONFIGS.items():
+        config_records = {}
+        for frozen in configurations:
+            config_id = frozen["config_id"]
+            scenario_records = {}
+            for scenario, costs in TRL009_COSTS.items():
+                policy = make_trl009_policy(
+                    experiment_id, frozen["parameters"], spread_pips=costs.spread_total_pips
+                )
+                result = run_backtest(
+                    development_bars, initial_capital=initial_capital, costs=costs,
+                    constraints=TRL009_CONSTRAINTS, signal_policy=policy,
+                    expected_interval_seconds=3600,
+                    preserve_history_gap=_trl009_weekly_history_gap,
+                    signal_history_limit=256, allow_short=True,
+                    risk_fraction=TRL009_RISK_FRACTION,
+                    max_notional_fraction=TRL009_MAX_NOTIONAL_FRACTION,
+                    financing_annual_rate=TRL009_FINANCING_RATES[scenario],
+                    maximum_holding_bars=168,
+                )
+                record = _trl009_run_record(
+                    result, start=dev_start, end=dev_end, bars=development_bars
+                )
+                for direction in ("long", "short"):
+                    record["return_difference_vs_static_" + direction + "_benchmark_pp"] = (
+                        record["metrics"]["net_return_pct"]
+                        - benchmarks[scenario][direction]["metrics"]["net_return_pct"]
+                    )
+                scenario_records[scenario] = record
+            config_records[config_id] = {
+                "parameters": frozen["parameters"],
+                "cost_scenarios": scenario_records,
+            }
+        experiments[experiment_id] = {"configurations": config_records}
+    selected = _trl009_select_development(experiments, benchmarks["base"])
+    return {
+        "order": "TRL-009",
+        "phase": "development",
+        "market": "EURUSD HistData Bid, long and short simulation",
+        "timeframe": "H1 UTC, complete bars aggregated from M1",
+        "initial_capital_usd": initial_capital,
+        "risk_fraction": TRL009_RISK_FRACTION,
+        "maximum_notional_fraction": TRL009_MAX_NOTIONAL_FRACTION,
+        "quantity_constraints_eur": asdict(TRL009_CONSTRAINTS),
+        "cost_scenarios": {name: asdict(model) for name, model in TRL009_COSTS.items()},
+        "short_financing_annual_rates": TRL009_FINANCING_RATES,
+        "windows": {"development": [dev_start.isoformat(), dev_end.isoformat()],
+                    "validation": [TRL008F_WINDOWS["validation"][0].isoformat(), TRL008F_WINDOWS["validation"][1].isoformat()]},
+        "data": {
+            "source": "HistData EURUSD M1 Bid; fixed EST UTC-05:00 converted to UTC",
+            "annual_archives": annual_data,
+            "development_eligible_h1_bars": len(development_bars),
+            "validation_years_opened": False,
+            "2023_opened": False,
+            "2024_2025_opened": False,
+        },
+        "benchmark_exposure_fraction": TRL009_MAX_NOTIONAL_FRACTION,
+        "cash_reference_usd": {"initial_equity": initial_capital, "net_return_pct": 0.0, "max_drawdown_pct": 0.0},
+        "development": {
+            "configuration_count": sum(len(items) for items in TRL009_CONFIGS.values()),
+            "strategy_runs": 2 * sum(len(items) for items in TRL009_CONFIGS.values()),
+            "benchmarks": benchmarks,
+            "experiments": experiments,
+            "selected_for_validation": selected,
+        },
+        "validation": {"opened": False, "reason": "separate validation phase; requires frozen development selection"},
+        "final_test_2024_2025_opened": False,
+        "paper_trading_started": False,
+        "histdata_py_sha256": _sha256_file(Path(__file__).with_name("histdata.py")),
+        "engine_sha256": _sha256_file(Path(__file__)),
+    }
+
+
+def run_trl009_validation(
+    dataset_dir: str | Path, development_result_path: str | Path, *, initial_capital: float = 10_000.0
+) -> dict:
+    """Open 2021-2022 only after recomputing the frozen development selection."""
+    development_path = Path(development_result_path)
+    development = json.loads(development_path.read_text(encoding="utf-8"))
+    if development.get("order") != "TRL-009" or development.get("phase") != "development":
+        raise ValueError("validation requires a TRL-009 development result")
+    selected = [
+        {"experiment_id": experiment_id, "config_id": item["selection"]["selected_config_id"]}
+        for experiment_id, item in development["development"]["experiments"].items()
+        if item["selection"]["selected_config_id"] is not None
+    ]
+    if selected != development["development"]["selected_for_validation"]:
+        raise ValueError("development selection record is inconsistent")
+    output = {
+        "order": "TRL-009",
+        "phase": "validation",
+        "development_result_sha256": _sha256_file(development_path),
+        "selected_for_validation": selected,
+        "validation_opened": bool(selected),
+        "final_test_2024_2025_opened": False,
+        "paper_trading_started": False,
+    }
+    if not selected:
+        output.update({
+            "validation": {"opened": False, "reason": "no configuration passed the frozen development gates"},
+            "data": {"validation_years_opened": False, "2023_opened": False, "2024_2025_opened": False},
+            "strategy_runs": 0,
+        })
+        return output
+
+    dev_bars, development_data = _trl008f_load_market_bars(dataset_dir, years=(2018, 2019, 2020))
+    val_bars, validation_data = _trl008f_load_market_bars(dataset_dir, years=(2021, 2022))
+    val_start, val_end = TRL008F_WINDOWS["validation"]
+    validation_bars = tuple(
+        bar for bar in val_bars if val_start <= _bar_datetime(bar.session).date() <= val_end
+    )
+    if not dev_bars or not validation_bars:
+        raise ValueError("TRL-009 requires causal development warm-up and validation H1 bars")
+    benchmarks = {
+        scenario: {
+            direction: _trl009_static_benchmark(
+                validation_bars, direction=direction, costs=costs,
+                initial_capital=initial_capital, start=val_start, end=val_end,
+                financing_annual_rate=TRL009_FINANCING_RATES[scenario],
+            )
+            for direction in ("long", "short")
+        }
+        for scenario, costs in TRL009_COSTS.items()
+    }
+    experiments = {}
+    for selected_item in selected:
+        experiment_id, config_id = selected_item["experiment_id"], selected_item["config_id"]
+        frozen = next(
+            item for item in TRL009_CONFIGS[experiment_id] if item["config_id"] == config_id
+        )
+        scenario_records = {}
+        for scenario, costs in TRL009_COSTS.items():
+            policy = make_trl009_policy(
+                experiment_id, frozen["parameters"], spread_pips=costs.spread_total_pips
+            )
+            result = run_backtest(
+                validation_bars, initial_capital=initial_capital, costs=costs,
+                constraints=TRL009_CONSTRAINTS, signal_policy=policy,
+                signal_history=dev_bars, expected_interval_seconds=3600,
+                preserve_history_gap=_trl009_weekly_history_gap,
+                signal_history_limit=256, allow_short=True,
+                risk_fraction=TRL009_RISK_FRACTION,
+                max_notional_fraction=TRL009_MAX_NOTIONAL_FRACTION,
+                financing_annual_rate=TRL009_FINANCING_RATES[scenario],
+                maximum_holding_bars=168,
+            )
+            record = _trl009_run_record(result, start=val_start, end=val_end, bars=validation_bars)
+            for direction in ("long", "short"):
+                record["return_difference_vs_static_" + direction + "_benchmark_pp"] = (
+                    record["metrics"]["net_return_pct"]
+                    - benchmarks[scenario][direction]["metrics"]["net_return_pct"]
+                )
+            scenario_records[scenario] = record
+        development_config = development["development"]["experiments"][experiment_id]["configurations"][config_id]
+        decision = _trl009_validation_gates(
+            scenario_records["base"]["metrics"],
+            scenario_records["stress_double_all_costs"]["metrics"],
+            benchmarks,
+            accounting_verified=all(
+                scenario_records[scenario]["diagnostics"]["accounting_reconciliation"]["passed"]
+                for scenario in TRL009_COSTS
+            ),
+        )
+        experiments[experiment_id] = {
+            "config_id": config_id,
+            "parameters": frozen["parameters"],
+            "cost_scenarios": scenario_records,
+            "validation_decision": decision,
+            "stability_vs_development": {
+                scenario: {
+                    "net_return_change_validation_minus_development_pp": (
+                        scenario_records[scenario]["metrics"]["net_return_pct"]
+                        - development_config["cost_scenarios"][scenario]["metrics"]["net_return_pct"]
+                    ),
+                    "development_trade_count": development_config["cost_scenarios"][scenario]["metrics"]["trade_count"],
+                    "validation_trade_count": scenario_records[scenario]["metrics"]["trade_count"],
+                    "validation_top_1_winner_share_pct": scenario_records[scenario]["trade_distribution"]["top_1_winner_share_pct"],
+                    "validation_top_3_winner_share_pct": scenario_records[scenario]["trade_distribution"]["top_3_winner_share_pct"],
+                }
+                for scenario in TRL009_COSTS
+            },
+        }
+    return {
+        **output,
+        "market": development["market"],
+        "timeframe": development["timeframe"],
+        "initial_capital_usd": initial_capital,
+        "risk_fraction": TRL009_RISK_FRACTION,
+        "maximum_notional_fraction": TRL009_MAX_NOTIONAL_FRACTION,
+        "quantity_constraints_eur": asdict(TRL009_CONSTRAINTS),
+        "cost_scenarios": {name: asdict(model) for name, model in TRL009_COSTS.items()},
+        "short_financing_annual_rates": TRL009_FINANCING_RATES,
+        "data": {
+            "source": "HistData EURUSD M1 Bid; fixed EST UTC-05:00 converted to UTC",
+            "development_warmup_eligible_h1_bars": len(dev_bars),
+            "validation_eligible_h1_bars": len(validation_bars),
+            "annual_archives": {**development_data, **validation_data},
+            "validation_years_opened": True,
+            "2023_opened": False,
+            "2024_2025_opened": False,
+        },
+        "validation": {
+            "opened": True,
+            "windows": [val_start.isoformat(), val_end.isoformat()],
+            "benchmarks": benchmarks,
+            "experiments": experiments,
+        },
+        "strategy_runs": 2 * len(selected),
+        "final_test_2024_2025_opened": False,
+        "paper_trading_started": False,
+        "engine_sha256": _sha256_file(Path(__file__)),
+        "histdata_py_sha256": _sha256_file(Path(__file__).with_name("histdata.py")),
+    }
+
+
 def run_trl008f(dataset_dir: str | Path) -> dict:
     """Run the frozen local EURUSD development/validation cycle using the existing engine."""
     initial_capital = 10_000.0
@@ -2139,7 +3224,7 @@ def main():
     parser = argparse.ArgumentParser(description="Run deterministic research with the existing engine.")
     parser.add_argument("--dataset-dir", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--experiment", choices=("EXP-001", "TRL-003", "TRL-004", "TRL-005", "TRL-008-F"), default="EXP-001")
+    parser.add_argument("--experiment", choices=("EXP-001", "TRL-003", "TRL-004", "TRL-005", "TRL-008-F", "TRL-009"), default="EXP-001")
     parser.add_argument("--phase", choices=("development", "validation", "complete"), default="development")
     parser.add_argument("--development-results")
     args = parser.parse_args()
@@ -2159,6 +3244,17 @@ def main():
         result = run_trl005(
             args.dataset_dir, phase=args.phase, development_result_path=args.development_results
         )
+    elif args.experiment == "TRL-009":
+        if args.phase == "development":
+            if args.development_results:
+                parser.error("TRL-009 development does not accept --development-results")
+            result = run_trl009_development(args.dataset_dir)
+        elif args.phase == "validation":
+            if not args.development_results:
+                parser.error("TRL-009 validation requires --development-results")
+            result = run_trl009_validation(args.dataset_dir, args.development_results)
+        else:
+            parser.error("TRL-009 supports only the separate development and validation phases")
     else:
         if args.phase != "complete" or args.development_results:
             parser.error("TRL-008-F requires --phase complete and does not accept --development-results")
