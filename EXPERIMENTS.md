@@ -909,7 +909,7 @@ TRL-024 CONCLUSA, EXP-025 SCARTATA. Protocollo 6b90fa6, codice 710ffeb. 97 test 
 
 6 vincenti su 25 per scenario. Mobile base −0,283%, media −1,132 USD, peggiore −6,15 USD, esposizione 14,78 ore contro 19,33 fisse. Mobile migliore in 18 confronti base su 25, differenza aggregata +16,60 USD. Stress mobile −0,4455%. Superati DD e confronto relativo, falliti numerosità, netto e PF. Nessuna validazione economica ottobre–dicembre, nessuna variante aggiunta, nessun ordine o push.
 
-### TRL-025 — EXP-026, Codex, 2026-12-28, da d4c7cf7, IN TEST
+### TRL-025 — EXP-026, Codex, 2026-12-28, da d4c7cf7, CONCLUSA — SCARTATA
 
 Un'unica ipotesi su cinque mercati. Rientro dopo eccesso direzionale nella parte centrale della sessione, rischio di continuazione nei giorni di notizie. Tutti obbligatori, nessuna scelta del migliore. Demo ICMarketsEU, cache MT5 COPY_TICKS_ALL anno 2026 fino al 27 dicembre incluso, SHA-256 per mese su array NumPy concatenati in blocchi da cinque giorni nel mese, file locali tmp/TRL025-SIMBOLO.json. Verifiche preliminari di copertura e spread includono validazione, nessun rendimento osservato. Periodo comune aprile–settembre sviluppo e ottobre–24 dicembre validazione condizionata dopo commit. Orario nominale server, nessun allineamento esterno UTC. 10000 USD separati per strumento e fase, niente portafoglio.
 
@@ -918,3 +918,28 @@ Alle 16 confrontare ultimo Bid con primo Bid delle quattro ore 12–16. Se spost
 Nell'ordine XAUUSD, USTEC, US500, GBPUSD, USDJPY unità per lotto 100/1/1/100000/100000, lotti minimi e passo 0,01/0,1/0,1/0,01/0,01, leva 20/20/20/30/30 controllata con order_calc_margin. Commissioni USD per lato per lotto 3,50/0/0/3,50/3,50. Slippage ipotetico in prezzo per lato 0,05/0,5/0,15/0,00003/0,003, stress raddoppia commissioni e slippage. Spread osservato. JPY convertito a ogni mark e uscita con Ask per utili, Bid per perdite. Nessun overnight. Size comune arrotondata giù al passo con budget 10 USD su peggiore distanza di ingresso allo stop più slippage stress su due lati e commissioni stress, tetto nozionale 10000 USD, astensione sotto minimo. Gap possono eccedere il budget.
 
 Gate per ciascuno in base e stress: >=30 operazioni, netto positivo e superiore alla baseline, PF >1, DD tick <2%, contabilità verificata. Per ammettere il modello comune almeno 3 su 5 superano tutti i criteri e somma netti positiva in entrambi gli scenari. Se ammesso validare tutti e cinque con medesimi gate, altrimenti STOP. Nessuna ottimizzazione, negoziazione o pubblicazione.
+
+TRL-025 CONCLUSA — EXP-026 SCARTATA. Protocollo 34d5ad0, codice d926bfb, 99 test superati. Riletti i digest aprile–settembre per tutti e cinque gli strumenti, incluso controllo tecnico separato Forex dopo errore di continuità. Nomi cache originali MT5, nessuna duplicazione. Selezione temporanea XAUUSD, USTEC e US500 ripristinata. Margini istantanei verificati al lotto minimo con order_calc_margin, non sono condizioni storiche certificate. Riferimenti [indici](https://cdn.icmarkets.eu/uploads/Indices-Product-Specification-Sheet-20141.pdf), [oro](https://cdn.icmarkets.eu/uploads/Commodity-Specification-Sheet.pdf), [FX](https://cdn.icmarkets.eu/uploads/Foreign-Exchange-Product-Specificiation-Sheet.pdf). Nessun ordine.
+
+| Simbolo | Tick fino al 27 dicembre | Date | Tick sviluppo | Prefisso SHA256 manifest |
+|---|---:|---:|---:|---|
+| XAUUSD | 132416809 | 191 | 82928014 | 6f28fb81ce45 |
+| USTEC | 53760119 | 192 | 35001821 | 263e9dabd40c |
+| US500 | 19104463 | 192 | 11419226 | 50aaeb22adb1 |
+| GBPUSD | 28093069 | 255 | 14067203 | 1ad157f38da6 |
+| USDJPY | 23184530 | 255 | 10960962 | e057a18cb064 |
+
+Manifest mensili tmp/TRL025-SIMBOLO.json in ordine: tick, date, spread nulli, incroci, coppie stesso ms, gap >60 s 12–20 entro blocco e giornata, mediana spread campionata ogni 100 tick in tale fascia, SHA256. Totale 256558990 tick, oro e indici da aprile, FX da gennaio. trl025.replay riceve coppie mese e blocchi di cinque giorni dal primo del mese troncati alla fine mese, estremi destri esclusi per time_msc.
+
+| Backtest di sviluppo | N | Lordo USD | Costi USD | Netto USD | PF | DD tick | Vincenti |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| USTEC rientro | 32 | −15,45 | 6,79 | −22,24 | 0,805 | 1,027% | 14 |
+| USTEC direzionale | 32 | −44,59 | 6,995 | −51,585 | 0,615 | 0,935% | 10 |
+| USTEC rientro stress | 32 | −15,45 | 10,19 | −25,64 | 0,779 | 1,042% | 14 |
+| USTEC direzionale stress | 32 | −44,59 | 10,395 | −54,985 | 0,597 | 0,952% | 10 |
+| US500 rientro | 48 | 9,15 | 20,80 | −11,65 | 0,937 | 0,877% | 22 |
+| US500 direzionale | 48 | −48,72 | 21,12 | −69,84 | 0,724 | 1,263% | 16 |
+| US500 rientro stress | 48 | 9,15 | 29,65 | −20,50 | 0,893 | 0,921% | 22 |
+| US500 direzionale stress | 48 | −48,72 | 29,97 | −78,69 | 0,696 | 1,304% | 16 |
+
+Log tmp/TRL025-dev-SIMBOLO.json, prefissi SHA256 USTEC 720431e1676bf4b6, US500 8faa1a6406895d99, XAUUSD 8991392732fec945. Contabilità riconciliata. Rientro base USTEC media −0,695 USD, peggiore −9,42 USD, 25,56 ore. US500 media −0,243 USD, peggiore −12,87 USD, 41,38 ore. Il budget nominale non garantisce il limite in esecuzione. XAUUSD 3 storie escluse, 70 senza segnale, 57 sotto quantità minima, zero operazioni. GBPUSD e USDJPY NON VERIFICATI economicamente: l'8 aprile alle 16:28 nominali intervalli di 66405 e 66301 ms con entrambe le direzioni ancora aperte, confermato dal percorso fino al gap. Nessuna interpolazione o rimozione retrospettiva. Anche ammettendo entrambe le coppie, impossibile raggiungere tre mercati idonei. Nessun totale economico sui cinque, nessuna validazione ottobre–dicembre, nessuna ottimizzazione o pubblicazione.
