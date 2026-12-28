@@ -1028,3 +1028,7 @@ In entrambi i trimestri e scenari: almeno 30 trade per ciascuno di due simboli, 
 ### TRL-030 — EXP-035, CONCLUSA, SCARTATA
 
 Backtest a tick diagnostico, protocollo 0b6dff2. Sviluppo 241 operazioni, 75 incerte, netto penalizzato -704,24 USD. Controllo 263 operazioni, 77 incerte, netto penalizzato -729,76 USD, PF 0,367, DD chiuso 7,31%. Stress controllo -756,42 USD. Gas senza gruppo ammesso. I risultati con imputazioni non sono P&L eseguibili. Nessuna promozione.
+
+### TRL-031 — EXP-036, CONCLUSA, SCARTATA
+
+EXP-036, inversione su eccesso laterale. Stessi tick e protocollo 0b6dff2. Sviluppo 84 trade, 42 incerti, netto penalizzato -522,70 USD. Controllo 83 trade di cui 44 incerti, netto penalizzato -389,65 USD, PF 0,249 e DD chiuso 3,90%. Stress controllo -407,39 USD. Tutte le energie negative in controllo. Nessuna promozione.
