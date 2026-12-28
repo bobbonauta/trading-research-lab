@@ -14,11 +14,12 @@ SPEC = dict(XAUUSD=(2, 1, 20, 5, 3500), USTEC=(2, .1, 20, 50, 0),
             USDJPY=(3, 1000, 30, 3, 3.5))
 
 
-def setup(symbol, day, rows):
+def setup(symbol, day, rows, *, policy=None):
     digits, step, leverage, slip, fee = SPEC[symbol]
     jpy = symbol == "USDJPY"
     scale = 10**digits
-    x = rows["time_msc"] - int(day)*DAY
+    offset = 2 if policy else 0
+    x = rows["time_msc"] - int(day)*DAY - offset*H
     i, j, k = np.searchsorted(x, [12*H, 16*H, 17*H])
     if i == j or j == len(x) or x[j] > 16*H+60000:
         return "coverage"
@@ -35,7 +36,10 @@ def setup(symbol, day, rows):
     ranges = np.maximum.reduceat(prices, edges[:-1])-np.minimum.reduceat(prices, edges[:-1])
     move = int(prices[-1]-prices[0])
     distance = (int(sum(ranges))+3)//4
-    if not distance or abs(move) < distance:
+    if policy:
+        distance = (int(sum(ranges))+7)//8
+        move = policy(prices, edges, distance)
+    if not distance or not move or (not policy and abs(move) < distance):
         return "flat"
     close = int(prices[-1])
     bid, ask = round(b[n]*scale), round(a[n]*scale)
@@ -53,11 +57,11 @@ def setup(symbol, day, rows):
     if np.any(rows["bid"][j:np.searchsorted(x,x[k],side="right")] >
               rows["ask"][j:np.searchsorted(x,x[k],side="right")]) or np.max(np.diff(times[n:last])) > 60000:
         raise ValueError("invalid path")
-    boundary = datetime.fromtimestamp(int(day)*86400, timezone.utc)+timedelta(hours=16)
+    boundary = datetime.fromtimestamp(int(day)*86400, timezone.utc)+timedelta(hours=16+offset)
     ticks = [ForexTick.from_mt5(boundary+timedelta(milliseconds=int(t)-16*H), u, v,
                                 digits=digits, continuous=True)
              for t,u,v in zip(times[n:last], b[n:last], a[n:last])]
-    return boundary, ticks, quantity, close, distance, (1 if move > 0 else -1)
+    return boundary, ticks, quantity, close, distance, (move if policy else (1 if move > 0 else -1))
 
 
 def record(symbol, prepared, book, follow, stress):
