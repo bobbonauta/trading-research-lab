@@ -1,0 +1,173 @@
+"""TRL-028 annual expanding-window research, nominal MT5 timestamps. No orders."""
+import json, math, hashlib
+from collections import defaultdict, Counter
+from pathlib import Path
+import numpy as np
+from backtest import Bar, SignalDecision, ForexCostModel, QuantityConstraints, run_backtest
+from trl027_data import ROOT, guard, connect, dump
+
+OUT=ROOT.parent/"trl028.json"
+MODES={"benchmark":1,"031":1,"032":-1}
+
+
+def allowed(t):
+    return (t<1704067200)|((t>=1767225600)&(t<1790812800))
+
+
+def state(r):
+    t,c=r["time"],r["close"]
+    width=np.convolve(r["high"]-r["low"],np.ones(24)/24,"valid")
+    vol=np.r_[np.zeros(23),width]
+    valid=(t-np.roll(t,23)==23*3600)&(vol>0)
+    valid[:23]=False
+    side=np.sign(c-np.roll(c,6)).astype(int)
+    key=2*(abs(c-np.roll(c,23))>3*vol)+(side>0)
+    return vol,np.where(valid,side,0),key
+
+
+def learn(r,friction,orientation):
+    vol,side,key=state(r)
+    t=r["time"]
+    i=np.flatnonzero((side!=0)&(t//3600%4==0)&(np.roll(t,-5)-t==18000)
+                     &(t//86400==np.roll(t,-5)//86400))
+    daily=defaultdict(list)
+    for j in i:
+        move=(r["open"][j+5]-r["open"][j+1])*side[j]*orientation
+        daily[key[j],t[j]//86400].append((move-friction)/vol[j])
+    groups=defaultdict(list)
+    for (k,_),values in daily.items():
+        groups[int(k)].append(float(np.mean(values)))
+    return sorted(k for k,a in groups.items() if len(a)>=30 and
+                  np.mean(a)>1.96*np.std(a,ddof=1)/math.sqrt(len(a)))
+
+
+def replay(bars,features,v,mode,accept,spread,stress):
+    p=v["trade_tick_size"]
+    size=v["trade_contract_size"]
+    fee=v["commission"]/size
+    slip=math.ceil(spread/2)
+    costs=ForexCostModel(stress*spread,stress*slip,stress*fee*100000,p)
+    rules=QuantityConstraints(*(round(v[k]*size,8) for k in ("volume_min","volume_step","volume_max")))
+    friction=p*(spread+2*slip)+2*fee
+    counts=Counter()
+
+    def policy(h,pos,held):
+        vol,side,key,hour=features[h[-1].session]
+        sign=side*MODES[mode]
+        action="BUY" if sign>0 else "SELL"
+        if pos:
+            if not sign or action!=pos or held>=4:
+                return SignalDecision("EXIT","walk_exit")
+            return SignalDecision("HOLD","walk_trail",stop_distance=vol,trailing_atr_multiple=2.)
+        if not sign or hour>=17:
+            counts["window"]+=1
+        elif key not in accept:
+            counts["abstain"]+=1
+        else:
+            counts[action]+=1
+            d=max(2*vol,v["trade_stops_level"]*p+friction)
+            return SignalDecision(action,"walk_entry",stop_distance=math.ceil(d/p)*p,
+                                  stop_reason="walk_stop")
+
+    result=run_backtest(bars,initial_capital=10000.,costs=costs,constraints=rules,
+        signal_policy=policy,allow_short=True,expected_interval_seconds=3600,
+        liquidate_on_unobserved_gap=True,signal_history_limit=1,risk_fraction=.001,
+        max_notional_fraction=1.,maximum_holding_bars=4)
+    pnl=np.array([z.net_pnl for z in result.trades])
+    if not math.isclose(result.final_capital-10000,pnl.sum(),abs_tol=1e-6):
+        raise ArithmeticError("ledger")
+    eq=np.r_[10000.,[x.equity for x in result.equity_curve]]
+    peak=np.maximum.accumulate(eq)
+    below=eq<peak
+    duration=np.arange(len(eq))-np.maximum.accumulate(np.where(below,0,np.arange(len(eq))))
+    daily={z.session[:10]:z.equity for z in result.equity_curve}
+    e=np.r_[10000.,list(daily.values())]
+    ret=np.diff(e)/e[:-1]
+    sigma=ret.std(ddof=1)
+    downside=np.sqrt(np.minimum(ret,0).dot(np.minimum(ret,0))/len(ret))
+    win=pnl[pnl>0];loss=-pnl[pnl<0]
+    return dict(n=len(pnl),net=float(pnl.sum()),wins=len(win),gain=float(win.sum()),
+        loss=float(loss.sum()),dd=float(max(1-eq/peak)),underwater=int(duration.max()),
+        worst=float(pnl.min()) if len(pnl) else None,cost=result.total_costs,
+        exposed=sum(x.quantity!=0 for x in result.equity_curve)/len(bars),
+        turnover=sum(f.quantity*f.reference_price for f in result.fills)/10000,
+        volatility=float(sigma),sharpe=float(ret.mean()/sigma) if sigma else None,
+        sortino=float(ret.mean()/downside) if downside else None,
+        gaps=sum(z.exit.reason=="data_gap_liquidation" for z in result.trades),
+        rejected=Counter(z.detail for z in result.rejected_orders),counts=counts)
+
+
+def study(r,v):
+    years=r["time"].astype("datetime64[s]").astype("datetime64[Y]").astype(int)+1970
+    history=[]
+    folds={}
+    reasons={}
+    p=v["trade_tick_size"]
+    for year in np.unique(years):
+        a=r[years==year]
+        y=str(year)
+        if len(a)<(2000 if year==2026 else 3000):
+            reasons[y]="short"
+            continue
+        if not (np.all(np.diff(a["time"])>0) and np.all(a["low"]>0) and
+                np.all(a["high"]>=np.maximum(a["open"],a["close"])) and
+                np.all(a["low"]<=np.minimum(a["open"],a["close"])) and
+                np.all(np.isfinite(a["high"]))):
+            reasons[y]="invalid"
+            continue
+        if len(history)>=2:
+            train=np.concatenate(history)
+            s=train["spread"]
+            if np.any(s>0):
+                spread=math.ceil(np.percentile(s[s>0],90))
+                friction=p*(spread+2*math.ceil(spread/2))+2*v["commission"]/v["trade_contract_size"]
+                times=np.datetime_as_string(a["time"].astype("datetime64[s]"),unit="s",timezone="UTC")
+                bars=[Bar(str(t),float(o),float(h),float(l),float(c))
+                      for t,o,h,l,c in zip(times,a["open"],a["high"],a["low"],a["close"])]
+                features=dict(zip(times,zip(*state(a),a["time"]//3600%24)))
+                fold=folds[y]=dict(spread=spread,train=len(train),test=len(a),rules={})
+                for mode,orientation in MODES.items():
+                    accept=list(range(4)) if mode=="benchmark" else learn(train,friction,orientation)
+                    fold["rules"][mode]=accept
+                    fold[mode]=[replay(bars,features,v,mode,accept,spread,m) for m in (1,2)]
+            else:
+                reasons[y]="missing training spreads"
+        else:
+            reasons[y]="warmup"
+        history.append(a)
+    return dict(folds=folds,excluded=reasons)
+
+
+def run(through=None):
+    cat=json.loads((ROOT/"catalog.json").read_bytes())
+    version=hashlib.sha256(Path(__file__).read_bytes()+Path("backtest.py").read_bytes()).hexdigest()
+    result=json.loads(OUT.read_bytes()) if OUT.exists() else dict(version=version,symbols={})
+    if result["version"]!=version:
+        raise RuntimeError("Review source change before resume")
+    m=connect()
+    try:
+        for n,v in cat.items():
+            if through and n>through:
+                continue
+            if v["reason"] or v["usd_base"]:
+                continue
+            guard(m)
+            raw=m.copy_rates_from_pos(n,m.TIMEFRAME_H1,0,99999)
+            if raw is None or m.last_error()[0]!=1:
+                raise RuntimeError((n,m.last_error()[0]))
+            r=raw[allowed(raw["time"])]
+            digest=hashlib.sha256(b"".join(r[k].tobytes() for k in r.dtype.names)+json.dumps(v,sort_keys=True).encode()).hexdigest()
+            if n in result["symbols"]:
+                if result["symbols"][n]["sha"]!=digest:
+                    raise RuntimeError("history changed "+n)
+                continue
+            print(n,len(r),flush=True)
+            result["symbols"][n]=dict(sha=digest,group=v["path"].split(chr(92))[0],
+                rows=len(r),start=int(r["time"][0]) if len(r) else None,**study(r,v))
+            dump(OUT,result)
+    finally:
+        m.shutdown()
+
+
+if __name__=="__main__":
+    run()
