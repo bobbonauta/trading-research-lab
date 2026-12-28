@@ -1790,9 +1790,7 @@ STRESS_COSTS = CostModel(20, 4, 6)
 def run_exp001(dataset_dir: str | Path, *, initial_capital: float = 10_000.0) -> dict:
     root = Path(dataset_dir)
     data = load_binance_vision_klines(root)
-    constraints = load_binance_quantity_constraints(
-        root / "exchange_filters_snapshot.json", symbol=symbol,
-    )
+    constraints = load_binance_quantity_constraints(root / "exchange_filters_snapshot.json")
     scenarios = {"base": BASE_COSTS, "stress_double_all_costs": STRESS_COSTS}
     output = {
         "experiment_id": "EXP-001",
@@ -1924,9 +1922,7 @@ def run_trl003(dataset_dir: str | Path, *, initial_capital: float = 10_000.0) ->
     loaded = load_binance_vision_klines(
         root, start_session=date(2018, 1, 1), end_session=date(2023, 12, 31)
     )
-    constraints = load_binance_quantity_constraints(
-        root / "exchange_filters_snapshot.json", symbol=symbol,
-    )
+    constraints = load_binance_quantity_constraints(root / "exchange_filters_snapshot.json")
     all_bars = loaded.bars
     dev_start, dev_end = EXP003_WINDOWS["development"]
     val_start, val_end = EXP003_WINDOWS["validation"]
