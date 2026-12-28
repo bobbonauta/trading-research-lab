@@ -4108,7 +4108,7 @@ def run_trl011(root, development=None, *, regime=False, feedback=False, drawdown
         if feedback:
             approved = "50DD0C4BF0A26D732B750000FAF38DF4D29D97ACECB6AA00ED10478FA113C24B"
         if drawdown:
-            approved = None
+            approved = "25CC573F3CFA8BF4ACBEE35A050D2D8D0872BE5535982398B983F60855354D03"
         if _sha256_file(Path(development)).upper() != approved:
             raise ValueError("unapproved development selection")
         prior = json.loads(Path(development).read_text())
