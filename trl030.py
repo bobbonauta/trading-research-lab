@@ -19,6 +19,15 @@ START,MID,END=[int(datetime(2026,m,1,tzinfo=UTC).timestamp()) for m in (4,7,10)]
 
 def signals(n,r,hours,groups,mode):
     t=r["time"]
+    if mode==38:
+        for i in np.flatnonzero((t+300>=START)&(t+600<END)&(t-np.roll(t,23)==6900)
+                                &(np.roll(t,23)//86400==(t+600)//86400)):
+            prev=r[i-23:i]
+            avg=float(np.mean(prev["high"]-prev["low"]))
+            body=r["close"][i]-r["open"][i]
+            if avg>0 and abs(body)>=2*avg and r["tick_volume"][i]>=2*np.median(prev["tick_volume"]):
+                yield int(t[i])+300,n,int(t[i])+600,-int(np.sign(body)),avg
+        return
     vol,side,key=state(r,hours)
     for i in np.flatnonzero((t+3600>=START)&(t+3600<END)&(t//3600%24<17)&(side!=0)):
         s=int(side[i])
@@ -79,7 +88,7 @@ def play(raw,t,end,s,vol,v,equity,mult):
             side="BUY" if s>0 else "SELL",quantity=q,stop=stop,
             costs=ForexCostModel(0,slip,0,p),rules=rules,tick_size=p,
             min_stop_ticks=v["trade_stops_level"],max_gap=timedelta(seconds=60),
-            equity_usd=equity,leverage=1/v["margin_ratio"],rollovers=())
+            equity_usd=equity,leverage=1/v["margin_ratio"],rollovers=(),decision_minutes=5)
     except ValueError as exc:
         if str(exc)!="incomplete tick path":
             raise
@@ -115,16 +124,16 @@ def summary(book,counters):
         concentration=max(positive)/sum(positive) if positive else None)
 
 
-def qualifies(row,stress,ref=None):
+def qualifies(row,stress,ref=None,attempts=3):
     return (row["days"]>=30 and sum(x>=30 for x in row["trades"].values())>=2
         and row["net"]>max(0,ref["net"] if ref else 0)
         and (row["pf"] is None or row["pf"]>1) and row["dd"]<.02
         and not row["uncertain"] and not any(row["reasons"].get(k) for k in ("invalid","missing"))
-        and (row["concentration"] or 1)<=.7 and (not stress or row["p"]<=.05/3))
+        and (row["concentration"] or 1)<=.7 and (not stress or row["p"]<=.05/attempts))
 
 
 def run(mode):
-    if mode not in (35,36,37):
+    if mode not in (35,36,37,38):
         raise ValueError(mode)
     cat=json.loads((ROOT/"catalog.json").read_bytes())
     prior=json.loads((ROOT.parent/"trl029.json").read_bytes())["symbols"]
@@ -135,14 +144,17 @@ def run(mode):
         digest.update(Path(file).read_bytes().replace(b"\r\n",b"\n"))
     for n in NAMES:
         v=cat[n]
-        r=checked(ROOT/(n+"-H1.npy"),v["bars"]["H1"][3])
+        tf="M5" if mode==38 else "H1"
+        r=checked(ROOT/(n+"-"+tf+".npy"),v["bars"][tf][3])
         r=r[r["time"]<END]
         groups=prior[n]["folds"]["2026"]["rules"]["034"]
         digest.update(json.dumps([v,groups,hours[n]],sort_keys=True).encode())
         events.extend(signals(n,r,hours[n],groups,mode))
     ident=digest.hexdigest()
     data=json.loads(OUT.read_bytes()) if OUT.exists() else dict(version=ident,tests={})
-    if data["version"]!=ident:
+    if data["version"]!=ident and not (mode==38 and
+            data["version"]=="af2c4fa907a72b0063f8a814e55aab9e242b01b5a347536f343ded44b1b700ba"
+            and data.setdefault("short_version",ident)==ident):
         raise RuntimeError("Inputs changed")
     tests=data["tests"]
     if str(mode) in tests:
@@ -216,7 +228,7 @@ def run(mode):
         raise RuntimeError("Tick sample changed")
     data["days"]={n:sum(k.startswith(n) for k in quotes.hashes) for n in NAMES}
     rows={k:summary(books[k],counters[k]) for k in ("dev1","dev2","control1","control2")}
-    passed=all(qualifies(v,k.endswith("2"),tests["35"][k] if mode!=35 else None)
+    passed=all(qualifies(v,k.endswith("2"),tests["35"][k] if mode!=35 else None,4 if mode==38 else 3)
                for k,v in rows.items())
     tests[str(mode)]=dict(rows,passed=passed)
     dump(OUT,data)

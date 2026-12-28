@@ -4,7 +4,7 @@ Trading Research Lab is an independent quantitative research project for proposi
 
 ## Current verified state
 
-The canonical local workspace is `E:\EA Tester`; this public repository contains the permanent directives, one experiment register, one deterministic Python engine, and technical tests. Python 3.11.5 is available and the full synthetic/technical suite passes (111 tests). The tick replays also use NumPy (tested with 2.4.6). No external backtest service is required.
+The canonical local workspace is `E:\EA Tester`; this public repository contains the permanent directives, one experiment register, one deterministic Python engine, and technical tests. Python 3.11.5 is available and the full synthetic/technical suite passes (115 tests). The tick replays also use NumPy (tested with 2.4.6). No external backtest service is required.
 
 Verified Binance Vision Spot daily archives for BTCUSDT and ETHUSDT (2018–2025) exist locally under the ignored `data/` directory. Official checksum files, ZIP integrity, UTC daily grids, and exchange-filter snapshots were verified locally. Raw archives and generated JSON results are not published because redistribution rights for the data and derived files have not been established.
 
@@ -13,6 +13,10 @@ EXP-013 was rejected in development. EXP-014 and EXP-015 were inconclusive for l
 ## TRL-026 research monitor
 
 Three hypotheses were screened on five instruments. None qualified for chronological validation. All reported P&L comes from historical simulations. See [the experiment register](EXPERIMENTS.md) for exclusions.
+
+## TRL-030 through TRL-033 energy tick replays
+
+Run `python -B trl030.py 35` through `38` in order with the dedicated USD demo and local TRL-027/029 evidence. For the original 35–37 checkpoint use commit a4ddf69, then the current implementation for 38. The shared local summary checks a common tick fingerprint. A gap over 60 seconds during a trade triggers a conservative penalty and blocks admission. These diagnostic estimates include imputed losses. The comparison reuses historical periods. No strategy qualified.
 
 ## TRL-028 and TRL-029 historical research
 

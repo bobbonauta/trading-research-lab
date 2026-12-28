@@ -4,6 +4,18 @@ from trl030 import play, START, qualifies
 
 
 class EnergyTests(unittest.TestCase):
+    def test_activity_break_requires_closed_contiguous_history(self):
+        from trl030 import signals
+        x=np.ones(25)
+        r=np.rec.fromarrays([START+300*np.arange(25),70*x,71*x,69*x,70*x,10*x],
+                            names="time,open,high,low,close,tick_volume")
+        r.high[23]=r.close[23]=75
+        r.tick_volume[23]=20
+        self.assertEqual(list(signals("X",r,[],[],38)),
+                         [(START+7200,"X",START+7500,-1,2.)])
+        r.time[10:]+=300
+        self.assertFalse(list(signals("X",r,[],[],38)))
+
     def trade(self, times, mult=1):
         v=dict(trade_tick_size=.001,digits=3,trade_stops_level=0,trade_contract_size=100,
                volume_step=.01,volume_min=.01,volume_max=100,margin_ratio=.1)
