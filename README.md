@@ -4,7 +4,7 @@ Trading Research Lab is an independent quantitative research project for proposi
 
 ## Current verified state
 
-The canonical local workspace is `E:\EA Tester`; this public repository contains the permanent directives, one experiment register, one deterministic Python engine, and technical tests. Python 3.11.5 is available and the full synthetic/technical suite passes (101 tests). The tick replays also use NumPy (tested with 2.4.6). No external backtest service is required.
+The canonical local workspace is `E:\EA Tester`; this public repository contains the permanent directives, one experiment register, one deterministic Python engine, and technical tests. Python 3.11.5 is available and the full synthetic/technical suite passes (104 tests). The tick replays also use NumPy (tested with 2.4.6). No external backtest service is required.
 
 Verified Binance Vision Spot daily archives for BTCUSDT and ETHUSDT (2018–2025) exist locally under the ignored `data/` directory. Official checksum files, ZIP integrity, UTC daily grids, and exchange-filter snapshots were verified locally. Raw archives and generated JSON results are not published because redistribution rights for the data and derived files have not been established.
 
@@ -14,7 +14,13 @@ EXP-013 was rejected in development. EXP-014 and EXP-015 were inconclusive for l
 
 Three hypotheses were screened on five instruments. None qualified for chronological validation. All reported P&L comes from historical simulations. See [the experiment register](EXPERIMENTS.md) for exclusions.
 
-[TRL_Observer.mq5](TRL_Observer.mq5) is a demo-only, non-trading Expert Advisor. It displays the three H1 conditions and volatility distance on the chart. It uses native closed bars for diagnostics. It does not reproduce the tick replay's coverage, sizing and execution checks. It contains no order functions. Compile in the dedicated portable terminal's MetaEditor and attach to a supported H1 chart. Global automated trading is unnecessary for monitoring.
+## TRL-027 shared recurrent model
+
+Run `.\.venv\Scripts\python.exe -B lab.py` from the workspace with the dedicated USD demo, MetaTrader5 Python package, NumPy, psutil and PyTorch 2.8 CUDA 12.8. The launcher checks the frozen bar inventory, resumes training from trusted local checkpoints and reuses finished simulations. Ctrl+C during training requests a checkpoint after the current batch. Resume by running the same command. Keep the same source bytes and catalog. Only load checkpoints produced locally. No background service runs.
+
+The shared GRU abstained in the internal check. Validation and the final test remain closed. Local evidence under `data/trl027` includes catalog.json, diagnostics.csv, summary.json and per-scenario books. The replay uses nominal server times and observed quotes. Commission and margin assumptions require independent verification. An incomplete path incurs a conservative loss and prevents promotion.
+
+[TRL_Observer.mq5](TRL_Observer.mq5) v2 reads historical snapshots on any chart of the dedicated demo. It contains no order functions. Its session export requires the updated EA to be loaded. The old H1 monitor remains available in commit 5074d97.
 
 ## Engine scope
 

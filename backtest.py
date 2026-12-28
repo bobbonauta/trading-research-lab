@@ -646,7 +646,7 @@ def execute_eurusd_ticks(
     usd_base: bool = False,
     decision_minutes: int = 60,
 ) -> Trade:
-    """Price one H1 instruction in underlying units, USD quote or USD base.
+    """Price one H1 (optionally M5) instruction in underlying units, USD quote or USD base.
 
     Start at the close boundary (first eligible tick), never skip bad quotes.
     Rollover rows give signed USD costs per 100k EUR long/short, including

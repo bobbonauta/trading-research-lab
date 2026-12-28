@@ -59,3 +59,7 @@ private_data/
 *.hdf5
 *.sqlite
 *.db
+*.pt
+*.pth
+*.npy
+*.npz

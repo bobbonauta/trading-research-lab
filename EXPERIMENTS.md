@@ -1,6 +1,6 @@
 # Experiment register
 
-Last updated: 2026-11-05
+Last updated: 2026-12-28
 
 This is the single canonical experiment register for Trading Research Lab. No other experiments or strategy variants are recorded.
 
@@ -967,7 +967,7 @@ US500 (3 luglio), GBPUSD (26 maggio e 17 luglio), USDJPY (26 maggio) NON VERIFIC
 
 Integrazione utente: pubblicazione del codice e del registro autorizzata, restano locali gli archivi, i log, la configurazione MT5 e le credenziali. Richiesti aggancio al grafico e Algo Trading finale sulla sola demo. TRL_Observer.mq5 compilato in MT5-TRL/MQL5/Experts, 0 errori e avvisi. Solo diagnostica su barre H1 native, nessuna funzione di negoziazione. La compilazione non dimostra l'aggancio né l'attivazione globale.
 
-### TRL-027 — EXP-030, Codex, 2026-12-28, da 5074d97, IN TEST
+### TRL-027 — EXP-030, Codex, 2026-12-28, da 5074d97, SCARTATA
 
 Un tentativo. Ipotesi: una GRU condivisa riconosce sequenze e regimi con vantaggio netto rispetto alla continuazione deterministica. Rischi: eterogeneità, attrito, dati incompleti e periodi riusati. Catalogo dinamico della sola demo TRL. Universo definito da trl027_data.reason, strumenti pienamente negoziabili senza rollover non modellato, P&L convertibile direttamente in USD, griglia e margine verificabili, storico M5 con dati addestrabili. Niente selezione per rendimento. Manifest, barre, pesi e rapporti macchina locali ignorati da Git. Anno 2026 nominale server. Gennaio–agosto fit, settembre calibrazione interna, ottobre–novembre validazione, dicembre riservato e mai valutato. Dati dei periodi finali preesistenti esclusi. La quota finale ridotta tiene conto dello sviluppo già consultato fino a settembre, serve ulteriore futuro indipendente. Purga etichette a ciascun confine. Nessuna validazione se il controllo interno fallisce.
 
@@ -976,3 +976,7 @@ GRU 32 unità, una sola ricorrenza condivisa, sequenze di 12 M5 completate, due 
 Un portafoglio 10000 USD, 0,10% del minore tra equity e iniziale per trade, 0,50% totale, massimo cinque e uno per simbolo. Escludere rischio comune di categoria o correlazione assoluta recente >=0,8. Costi di ricerca per lotto per lato: Forex e metalli 3,50 USD, altri zero ipotetico. Slippage per lato massimo fra un tick e metà spread corrente arrotondata sopra, stress raddoppia slippage e commissioni. Spread effettivo, nessuna posizione senza tick. Lacuna intraposizione >60 s senza prova di continuità: perdita imputata almeno pari al budget pianificato e peggiore fra questo e primo prezzo avverso osservabile, marcata incerta, nessun prezzo inventato, nessuna promozione con incertezze. Mancata copertura prima di entrare: nessuna esecuzione. Barre separate per intervalli non osservabili, nessuna attribuzione automatica della causa.
 
 Gate sia base sia stress: almeno 30 trade per valutazione individuale, almeno 30 giorni attivi per evidenza aggregata, almeno due strumenti con 30 trade, netto positivo e superiore al benchmark, PF >1, DD <2%, nessuna incertezza, nessuno strumento oltre metà utili positivi, test dei segni su P&L giornaliero stress p<=0,025 per due modalità. Se entrambe ammesse preferenza stop fisso. Solo dopo esito interno idoneo valutare la validazione congelata. Nessun test finale automatico. Nessun ordine né paper trading.
+
+Esito EXP-030 — SCARTATA. Protocollo c479ae2, motore 2c149ee. GRU locale addestrata e ripristinata. Nessuna entrata nel controllo storico del 16–30 settembre, sia con stop fisso sia con trailing, in entrambi gli scenari di costo. Nessuna evidenza di vantaggio economico. Il confronto deterministico contiene percorsi incerti con penalità e non certifica esecuzioni. Risultati numerici e diagnostica per strumento conservati soltanto in locale.
+
+Limite di progetto rilevato a consuntivo. La finestra interna di 15 giorni non può soddisfare il requisito di 30 giorni attivi. Il risultato negativo per assenza di ingressi è indipendente da questo errore. Nessuna estensione retroattiva, nessuna validazione ottobre–novembre né test economico di dicembre. Prima di un eventuale nuovo esperimento occorrono una finestra sufficiente, costi e calendario verificati. TRL-027 PARZIALE per copertura storica, classificazione lacune e caricamento del monitor aggiornato da verificare. Nessun ordine.

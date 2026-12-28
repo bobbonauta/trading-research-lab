@@ -60,9 +60,9 @@ def decisions(inputs,table):
         for i in np.flatnonzero(t>=MID):
             j=ii[i]; ts=int(t[i])
             ok=ts-r["time"][j-11]==3600
-            cp,lower,_=table.get(int(key[i]),([0.,1.,0.],None,0))
+            cp,lower,_=table.get(int(key[i]),(None,None,0))
             direction=int(side[i])-1
-            if (not direction or np.argmax(cp)!=side[i] or lower is None or lower<=0
+            if (not direction or cp is None or np.argmax(cp)!=side[i] or lower is None or lower<=0
                     or pred[i,3 if direction==1 else 4]<=0):
                 direction=0
             delta=r["close"][j]-r["open"][j-11]
@@ -72,7 +72,7 @@ def decisions(inputs,table):
                 move=row["close"]-row["open"]
                 if direction*move<0: direction=0
                 if baseline*move<0: baseline=0
-            if ok and ts+3600<OCT and r["time"][j+12]+300==ts+3600:
+            if cp is not None and ok and ts+3600<OCT and r["time"][j+12]+300==ts+3600:
                 truth=np.eye(3)[int(y[i,0])]
                 calibration[n].append([float(np.sum((prob[i]-truth)**2)),float(np.sum((np.array(cp)-truth)**2))])
             point=v["trade_tick_size"]
@@ -276,6 +276,9 @@ def evaluate():
     events,cal=decisions(inputs,table)
     dump(ROOT/"calibration.json",dict(version=version,table=table,brier=cal))
     bars={x[0]:x[2] for x in inputs}
+    if all((ROOT/f"{version}-{mode}{i}.json").exists()
+           for mode in ("benchmark","fixed","trailing") for i in range(2)):
+        return
     m=connect();quotes=Quotes(m)
     try:
         for mode in ("benchmark","fixed","trailing"):
