@@ -155,6 +155,16 @@ class EurusdTickTests(unittest.TestCase):
         self.assertEqual(trade.exit.fill_price, 1.10133)
         self.assertAlmostEqual(trade.net_pnl, -13.6 - .7 + .2)
 
+    def test_trailing_ratchets_using_liquidation_side(self):
+        long = [self.quote(i, p, p+.0001) for i,p in enumerate([1.1,1.102,1.1014,1.101])]
+        short = [self.quote(i, round(p-.0001,5), p) for i,p in enumerate([1.1,1.098,1.0986,1.099])]
+        for path, side, stop in [(long, "BUY", 1.099), (short, "SELL", 1.101)]:
+            trade = self.execute(path, side=side, stop=stop, trailing_ticks=100)
+            self.assertEqual(trade.exit.fill_session, path[-1].at.isoformat())
+            self.assertEqual(trade.exit.reason, "tick_stop")
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                self.execute(path, side=side, stop=stop)
+
     def test_long_gaps_through_stop(self):
         trade = self.execute([self.quote(0, 1.1, 1.1002), self.quote(1, 1.098, 1.0991)])
         self.assertEqual(trade.exit.fill_price, 1.09797)

@@ -2,11 +2,34 @@ import unittest
 
 import numpy as np
 
-from trl022 import H, prepare, signal, replay, metrics, exposure024
+from trl022 import H, prepare, signal, replay, metrics, exposure024, compression025
 from backtest import ForexTick
 
 
 class AdaptiveTests(unittest.TestCase):
+    def test_breakout_requires_strict_expansion_and_close_outside(self):
+        low = np.array([100]*8+[40])
+        high = low + np.array([100]*4+[41]*4+[120])
+        self.assertEqual(compression025(high, low, 142), ("BUY", 62))
+        self.assertEqual(compression025(high, low, 99), ("SELL", 62))
+        self.assertIsNone(compression025(high, low, 141))
+        high[-1] = 81
+        self.assertIsNone(compression025(high, low, 60))
+
+    def test_breakout_alignment_and_stop(self):
+        r = self.sample()
+        for i in range(9):
+            start = (47+i)*15-480
+            r.bid[start:start+15] = 1.1
+            r.bid[start] = 1.101 if i < 4 else 1.1004
+        r.bid[359:] = 1.101
+        r.bid[361:363] = [1.102,1.1014]
+        r.ask = (r.bid+.00002).round(5)
+        out = replay([(4,r)], breakout=True)["books"]
+        self.assertEqual(out["adaptive"][0]["distance_points"], 60)
+        self.assertTrue(out["adaptive"][0]["stop"])
+        self.assertFalse(out["follow"][0]["stop"])
+
     def test_exp024_sizing_and_abstention(self):
         def size(step, spread=3):
             bid = 1.1

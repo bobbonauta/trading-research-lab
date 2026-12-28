@@ -637,6 +637,7 @@ def execute_eurusd_ticks(
     max_gap: timedelta, equity_usd: float, leverage: float,
     rollovers: Sequence[tuple[datetime, float, float]],
     zero_spread_confirmed: bool = False,
+    trailing_ticks: int | None = None,
 ) -> Trade:
     """Price one isolated H1 instruction in a verified continuous UTC session.
 
@@ -659,6 +660,8 @@ def execute_eurusd_ticks(
     if not isinstance(min_stop_ticks, int) or min_stop_ticks < 0:
         raise ValueError("invalid stop distance")
     step = Decimal(str(tick_size))
+    if trailing_ticks is not None and (type(trailing_ticks) is not int or trailing_ticks <= 0 or trailing_ticks < min_stop_ticks):
+        raise ValueError("invalid trailing distance")
     slip = Decimal(str(costs.slippage_pips_per_side)) * Decimal(str(costs.pip_size))
     if slip % step or Decimal(str(stop)) % step:
         raise ValueError("stop or slippage off tick grid")
@@ -718,6 +721,9 @@ def execute_eurusd_ticks(
                            None if distance <= 0 else exit_close.isoformat(),
                            "tick_stop" if distance <= 0 else "tick_exit")
             return _trade(entry, closing, financing_cost=funding)
+        if trailing_ticks is not None:
+            candidate = Decimal(str(mark)) + (-1 if long else 1) * step * trailing_ticks
+            stop = max(stop, float(candidate)) if long else min(stop, float(candidate))
     raise ValueError("incomplete tick path")
 
 
