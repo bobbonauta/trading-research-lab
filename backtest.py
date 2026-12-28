@@ -21,7 +21,7 @@ from histdata import aggregate_histdata_m1, load_histdata_m1_year_from_zip
 FAST_PERIOD = 20
 SLOW_PERIOD = 100
 Side = Literal["BUY", "SELL"]
-Reason = Literal["sma_cross", "end_of_test", "benchmark", "data_gap_liquidation", "exp002_channel_breakout", "exp002_channel_exit", "exp003_rsi_entry", "exp003_rsi_exit", "exp003_time_stop", "exp004_volatility_shock", "exp004_time_stop", "exp005_compression_breakout", "exp005_trailing_exit", "exp005_time_stop", "exp006_capitulation_entry", "exp006_reversion_exit", "exp006_time_stop", "exp007_channel_breakout", "exp007_channel_exit", "exp007_time_stop", "exp008_rsi_entry", "exp008_rsi_exit", "exp008_time_stop", "exp009_compression_breakout", "exp009_channel_exit", "exp009_time_stop", "exp010_long_strong", "exp010_long_weak", "exp010_short_strong", "exp010_short_weak", "exp010_opposite_signal_exit", "exp010_stop_loss", "exp010_take_profit", "exp010_time_exit", "exp011_london_breakout", "exp011_ny_breakout", "exp011_time_exit", "exp011_stop_loss", "exp012_shock_reversal", "exp012_stop_loss", "exp012_midpoint_target", "exp012_time_exit", "margin_liquidation", "trl009_static_benchmark"]
+Reason = Literal["sma_cross", "end_of_test", "benchmark", "data_gap_liquidation", "exp002_channel_breakout", "exp002_channel_exit", "exp003_rsi_entry", "exp003_rsi_exit", "exp003_time_stop", "exp004_volatility_shock", "exp004_time_stop", "exp005_compression_breakout", "exp005_trailing_exit", "exp005_time_stop", "exp006_capitulation_entry", "exp006_reversion_exit", "exp006_time_stop", "exp007_channel_breakout", "exp007_channel_exit", "exp007_time_stop", "exp008_rsi_entry", "exp008_rsi_exit", "exp008_time_stop", "exp009_compression_breakout", "exp009_channel_exit", "exp009_time_stop", "exp010_long_strong", "exp010_long_weak", "exp010_short_strong", "exp010_short_weak", "exp010_opposite_signal_exit", "exp010_stop_loss", "exp010_take_profit", "exp010_time_exit", "exp011_london_breakout", "exp011_ny_breakout", "exp011_time_exit", "exp011_stop_loss", "exp012_shock_reversal", "exp012_stop_loss", "exp012_midpoint_target", "exp012_time_exit", "exp013_trend_breakout", "exp013_trend_exit", "exp013_trend_time_exit", "exp013_mean_reversion_entry", "exp013_mean_reversion_exit", "exp013_mean_reversion_time_exit", "margin_liquidation", "trl009_static_benchmark"]
 DecisionAction = Literal["BUY", "SELL", "EXIT", "HOLD"]
 TIMESTAMP_SWITCH_DATE = date(2025, 1, 1)
 DEFAULT_START = date(2018, 1, 1)
@@ -972,6 +972,17 @@ def _simple_rsi(history: Sequence[Bar], period: int) -> float | None:
     return 100.0 - 100.0 / (1.0 + gains / losses)
 
 
+def _simple_ema(history: Sequence[Bar], period: int) -> float | None:
+    """Return an EMA seeded by the first period closes in the observed history."""
+    if period <= 0 or len(history) < period:
+        return None
+    value = fmean(bar.close for bar in history[:period])
+    alpha = 2.0 / (period + 1)
+    for bar in history[period:]:
+        value = alpha * bar.close + (1.0 - alpha) * value
+    return value
+
+
 def _true_range_at(history: Sequence[Bar], index: int) -> float:
     if index <= 0 or index >= len(history):
         raise ValueError("true range requires a bar and its prior close")
@@ -1545,6 +1556,79 @@ def make_exp_strategy_policy(experiment_id: str, parameters: dict) -> SignalPoli
 
         return compressed_volatility_breakout
 
+    if experiment_id == "EXP-013":
+        regime_period = int(parameters["regime_period"])
+        ema_fast_period = int(parameters["ema_fast_period"])
+        ema_slow_period = int(parameters["ema_slow_period"])
+        trend_threshold = float(parameters["trend_threshold"])
+        breakout_lookback = int(parameters["breakout_lookback"])
+        trend_exit_lookback = int(parameters["trend_exit_lookback"])
+        trend_max_hold = int(parameters["trend_max_hold"])
+        rsi_period = int(parameters["rsi_period"])
+        rsi_entry = float(parameters["rsi_entry"])
+        rsi_exit = float(parameters["rsi_exit"])
+        mean_max_hold = int(parameters["mean_max_hold"])
+        if (
+            min(regime_period, ema_fast_period, ema_slow_period, breakout_lookback,
+                trend_exit_lookback, trend_max_hold, rsi_period, mean_max_hold) <= 0
+            or not 0 < trend_threshold < 1
+            or not 0 <= rsi_entry < rsi_exit <= 100
+            or ema_fast_period >= ema_slow_period
+        ):
+            raise ValueError("invalid EXP-013 adaptive-regime parameters")
+
+        def regime(history: Sequence[Bar]) -> tuple[bool, float | None]:
+            if len(history) < max(ema_slow_period, regime_period + 1):
+                return False, None
+            denominator = fsum(
+                abs(history[index].close - history[index - 1].close)
+                for index in range(len(history) - regime_period, len(history))
+            )
+            if denominator <= 0:
+                return False, 0.0
+            efficiency = abs(history[-1].close - history[-regime_period - 1].close) / denominator
+            ema_fast = _simple_ema(history, ema_fast_period)
+            ema_slow = _simple_ema(history, ema_slow_period)
+            active = (
+                efficiency >= trend_threshold
+                and ema_fast is not None and ema_slow is not None
+                and ema_fast > ema_slow and history[-1].close > ema_fast
+            )
+            return active, efficiency
+
+        def adaptive_regime(history: Sequence[Bar], in_position: bool, bars_held: int) -> SignalDecision | None:
+            current = history[-1]
+            trend_active, _efficiency = regime(history)
+            if in_position:
+                if trend_active:
+                    if bars_held >= trend_max_hold:
+                        return SignalDecision("SELL", "exp013_trend_time_exit")
+                    if len(history) >= trend_exit_lookback + 1:
+                        prior_lows = [bar.low for bar in history[-trend_exit_lookback - 1:-1]]
+                        if current.close < min(prior_lows):
+                            return SignalDecision("SELL", "exp013_trend_exit")
+                else:
+                    if bars_held >= mean_max_hold:
+                        return SignalDecision("SELL", "exp013_mean_reversion_time_exit")
+                    value = _simple_rsi(history, rsi_period)
+                    if value is not None and value >= rsi_exit:
+                        return SignalDecision("SELL", "exp013_mean_reversion_exit")
+                return None
+
+            if not trend_active:
+                value = _simple_rsi(history, rsi_period)
+                if value is not None and value <= rsi_entry:
+                    return SignalDecision("BUY", "exp013_mean_reversion_entry")
+                return None
+            if len(history) < breakout_lookback + 1:
+                return None
+            prior_highs = [bar.high for bar in history[-breakout_lookback - 1:-1]]
+            if current.close > max(prior_highs):
+                return SignalDecision("BUY", "exp013_trend_breakout")
+            return None
+
+        return adaptive_regime
+
     raise ValueError(f"unknown experiment strategy: {experiment_id}")
 
 def run_buy_and_hold(bars: Sequence[Bar], *, initial_capital: float, costs: ExecutionCosts,
@@ -1709,6 +1793,47 @@ def _result_diagnostics(result: BacktestResult) -> dict:
         "open_quantity_at_end": result.equity_curve[-1].quantity,
         "total_costs_usdt": result.total_costs,
         "final_equity_usdt": result.final_capital,
+    }
+
+
+def _cash_accounting_reconciliation(result: BacktestResult) -> dict:
+    """Reconcile a flat, cash-only long result without treating modeled costs as leverage."""
+    def close_enough(left: float, right: float) -> bool:
+        return abs(left - right) <= max(1e-7, 1e-10 * max(abs(left), abs(right), 1.0))
+
+    trade_checks = []
+    for trade in result.trades:
+        entry, exit_fill = trade.entry, trade.exit
+        gross = entry.quantity * (exit_fill.reference_price - entry.reference_price)
+        costs = fsum((_fill_cost(entry), _fill_cost(exit_fill), trade.financing_cost))
+        trade_checks.append(
+            entry.side == "BUY" and exit_fill.side == "SELL"
+            and close_enough(gross, trade.gross_pnl)
+            and close_enough(costs, trade.total_costs)
+            and close_enough(gross - costs, trade.net_pnl)
+            and close_enough(entry.quantity, exit_fill.quantity)
+        )
+    fill_costs = fsum(_fill_cost(fill) for fill in result.fills)
+    terminal_flat = result.equity_curve[-1].quantity == 0
+    checks = {
+        "every_trade_pnl_and_costs_reconcile": all(trade_checks),
+        "fills_pair_with_completed_trades": len(result.fills) == 2 * len(result.trades),
+        "terminal_position_is_flat": terminal_flat,
+        "final_equity_equals_starting_equity_plus_net_trade_pnl": terminal_flat and close_enough(
+            result.final_capital,
+            result.initial_capital + fsum(trade.net_pnl for trade in result.trades),
+        ),
+        "total_costs_reconcile": close_enough(result.total_costs, fill_costs + result.financing_costs),
+        "cash_never_negative": all(point.cash >= -1e-7 for point in result.equity_curve),
+        "equity_never_negative": all(point.equity >= -1e-7 for point in result.equity_curve),
+        "long_only": all(point.quantity >= -1e-12 for point in result.equity_curve),
+    }
+    return {
+        "checks": checks,
+        "passed": all(checks.values()),
+        "recalculated_fill_costs_usdt": fill_costs,
+        "trade_count": len(result.trades),
+        "fill_count": len(result.fills),
     }
 
 
@@ -3335,11 +3460,258 @@ def run_trl008f_validation(dataset_dir: str | Path, development_result_path: str
     return output
 
 
+EXP013_WINDOWS = {
+    "development": (date(2018, 1, 1), date(2021, 12, 31)),
+    "validation": (date(2022, 1, 1), date(2023, 12, 31)),
+}
+EXP013_PARAMETERS = {
+    "regime_period": 20,
+    "ema_fast_period": 20,
+    "ema_slow_period": 80,
+    "trend_threshold": 0.35,
+    "breakout_lookback": 20,
+    "trend_exit_lookback": 10,
+    "trend_max_hold": 40,
+    "rsi_period": 2,
+    "rsi_entry": 10.0,
+    "rsi_exit": 50.0,
+    "mean_max_hold": 5,
+}
+EXP013_CONFIG_ID = "ADAPTIVE_ER20"
+EXP013_COSTS = {"base": BASE_COSTS, "stress_double_all_costs": STRESS_COSTS}
+
+
+def _exp013_run_record(
+    result: BacktestResult,
+    *,
+    start: date,
+    end: date,
+    benchmark: dict,
+) -> dict:
+    metrics = asdict(compute_window_metrics(result, start_session=start, end_session=end))
+    accounting = _cash_accounting_reconciliation(result)
+    return {
+        "metrics": metrics,
+        "return_difference_vs_buy_and_hold_pp": (
+            metrics["net_return_pct"] - benchmark["metrics"]["net_return_pct"]
+        ),
+        "benchmark_metrics": benchmark["metrics"],
+        "diagnostics": {
+            **_result_diagnostics(result),
+            "accounting_reconciliation": accounting,
+        },
+        "trade_distribution": _trade_distribution(result),
+        "trade_records": [asdict(trade) for trade in result.trades],
+    }
+
+
+def _exp013_economic_gates(record_by_scenario: dict, benchmarks: dict) -> dict:
+    base = record_by_scenario["base"]["metrics"]
+    stress = record_by_scenario["stress_double_all_costs"]["metrics"]
+    accounting = all(
+        record_by_scenario[scenario]["diagnostics"]["accounting_reconciliation"]["passed"]
+        for scenario in EXP013_COSTS
+    )
+    gates = {
+        "technical_accounting_reconciliation_passes_both_cost_scenarios": accounting,
+        "at_least_30_completed_trades_in_both_cost_scenarios": (
+            base["trade_count"] >= 30 and stress["trade_count"] >= 30
+        ),
+        "positive_net_return_in_both_cost_scenarios": (
+            base["net_return_pct"] > 0 and stress["net_return_pct"] > 0
+        ),
+        "profit_factor_gt_1_in_both_cost_scenarios": (
+            base["profit_factor"] is not None and base["profit_factor"] > 1
+            and stress["profit_factor"] is not None and stress["profit_factor"] > 1
+        ),
+        "drawdown_below_buy_and_hold_in_both_cost_scenarios": (
+            base["max_drawdown_pct"] < benchmarks["base"]["metrics"]["max_drawdown_pct"]
+            and stress["max_drawdown_pct"] < benchmarks["stress_double_all_costs"]["metrics"]["max_drawdown_pct"]
+        ),
+    }
+    if not gates["at_least_30_completed_trades_in_both_cost_scenarios"]:
+        classification = "INCONCLUSIVE"
+    elif all(gates.values()):
+        classification = "CANDIDATE_PRELIMINARY"
+    else:
+        classification = "SCARTATA"
+    return {"gates": gates, "classification": classification}
+
+
+def run_exp013_development(dataset_dir: str | Path, *, initial_capital: float = 10_000.0) -> dict:
+    """Run the frozen adaptive-regime EA only on the 2018-2021 development window."""
+    root = Path(dataset_dir)
+    dev_start, dev_end = EXP013_WINDOWS["development"]
+    loaded = load_binance_vision_klines(root, start_session=dev_start, end_session=dev_end)
+    constraints = load_binance_quantity_constraints(root / "exchange_filters_snapshot.json")
+    dev_bars = loaded.bars
+    if len(dev_bars) != 1461:
+        raise ValueError("EXP-013 development window does not match the frozen daily calendar")
+
+    benchmarks = {}
+    for scenario, costs in EXP013_COSTS.items():
+        benchmark_result = run_buy_and_hold(
+            dev_bars, initial_capital=initial_capital, costs=costs, constraints=constraints
+        )
+        benchmarks[scenario] = {
+            "metrics": asdict(compute_window_metrics(benchmark_result, start_session=dev_start, end_session=dev_end)),
+            "diagnostics": {
+                **_result_diagnostics(benchmark_result),
+                "accounting_reconciliation": _cash_accounting_reconciliation(benchmark_result),
+            },
+        }
+        if not benchmarks[scenario]["diagnostics"]["accounting_reconciliation"]["passed"]:
+            raise ArithmeticError(f"EXP-013 {scenario} benchmark accounting failed")
+
+    cost_records = {}
+    for scenario, costs in EXP013_COSTS.items():
+        policy = make_exp_strategy_policy("EXP-013", EXP013_PARAMETERS)
+        result = run_backtest(
+            dev_bars, initial_capital=initial_capital, costs=costs,
+            constraints=constraints, signal_policy=policy,
+        )
+        record = _exp013_run_record(
+            result, start=dev_start, end=dev_end, benchmark=benchmarks[scenario],
+        )
+        if not record["diagnostics"]["accounting_reconciliation"]["passed"]:
+            raise ArithmeticError(f"EXP-013 {scenario} strategy accounting failed")
+        cost_records[scenario] = record
+    decision = _exp013_economic_gates(cost_records, benchmarks)
+    selected = [{"experiment_id": "EXP-013", "config_id": EXP013_CONFIG_ID}]
+    if decision["classification"] != "CANDIDATE_PRELIMINARY":
+        selected = []
+    return {
+        "order": "EXP-013",
+        "phase": "development",
+        "instrument": "BTCUSDT Spot",
+        "timeframe": "1d UTC",
+        "strategy": "causal regime-adaptive long-only breakout/mean-reversion EA",
+        "config_id": EXP013_CONFIG_ID,
+        "parameters": EXP013_PARAMETERS,
+        "initial_capital_usdt": initial_capital,
+        "cost_scenarios_bps": {name: asdict(model) for name, model in EXP013_COSTS.items()},
+        "windows": {name: [bounds[0].isoformat(), bounds[1].isoformat()] for name, bounds in EXP013_WINDOWS.items()},
+        "data": {
+            "source": "Binance Vision Spot monthly klines",
+            "loaded_period": f"{dev_start.isoformat()} through {dev_end.isoformat()}",
+            "archive_count_loaded": loaded.archive_count,
+            "rows_loaded": len(dev_bars),
+            "download_manifest_sha256": loaded.manifest_sha256,
+        },
+        "development": {
+            "benchmarks": benchmarks,
+            "cost_scenarios": cost_records,
+            "economic_decision": decision,
+            "selected_for_validation": selected,
+        },
+        "validation": {"opened": False, "reason": "separate validation phase requires a passed development gate"},
+        "final_test_2024_2025_opened": False,
+        "paper_trading_started": False,
+        "engine_sha256": _sha256_file(Path(__file__)),
+    }
+
+
+def run_exp013_validation(
+    dataset_dir: str | Path,
+    development_result_path: str | Path,
+    *,
+    initial_capital: float = 10_000.0,
+) -> dict:
+    """Open 2022-2023 only if the frozen EXP-013 development gate passed."""
+    development_path = Path(development_result_path)
+    development = json.loads(development_path.read_text(encoding="utf-8"))
+    if development.get("order") != "EXP-013" or development.get("phase") != "development":
+        raise ValueError("EXP-013 validation requires an EXP-013 development result")
+    selected = development["development"].get("selected_for_validation", [])
+    output = {
+        "order": "EXP-013",
+        "phase": "validation",
+        "development_result_sha256": _sha256_file(development_path),
+        "selected_for_validation": selected,
+        "final_test_2024_2025_opened": False,
+        "paper_trading_started": False,
+    }
+    if not selected:
+        output.update({
+            "validation": {"opened": False, "strategy_runs": 0, "reason": "development gate did not pass"},
+            "data": {"validation_years_opened": False, "2024_2025_opened": False},
+        })
+        return output
+
+    root = Path(dataset_dir)
+    dev_start, dev_end = EXP013_WINDOWS["development"]
+    val_start, val_end = EXP013_WINDOWS["validation"]
+    loaded = load_binance_vision_klines(root, start_session=dev_start, end_session=val_end)
+    constraints = load_binance_quantity_constraints(root / "exchange_filters_snapshot.json")
+    dev_bars = tuple(bar for bar in loaded.bars if dev_start.isoformat() <= bar.session <= dev_end.isoformat())
+    val_bars = tuple(bar for bar in loaded.bars if val_start.isoformat() <= bar.session <= val_end.isoformat())
+    if len(dev_bars) != 1461 or len(val_bars) != 730:
+        raise ValueError("EXP-013 validation windows do not match the frozen daily calendar")
+
+    benchmarks = {}
+    cost_records = {}
+    for scenario, costs in EXP013_COSTS.items():
+        benchmark_result = run_buy_and_hold(
+            val_bars, initial_capital=initial_capital, costs=costs, constraints=constraints
+        )
+        benchmark = {
+            "metrics": asdict(compute_window_metrics(benchmark_result, start_session=val_start, end_session=val_end)),
+            "diagnostics": {
+                **_result_diagnostics(benchmark_result),
+                "accounting_reconciliation": _cash_accounting_reconciliation(benchmark_result),
+            },
+        }
+        if not benchmark["diagnostics"]["accounting_reconciliation"]["passed"]:
+            raise ArithmeticError(f"EXP-013 validation {scenario} benchmark accounting failed")
+        benchmarks[scenario] = benchmark
+        policy = make_exp_strategy_policy("EXP-013", EXP013_PARAMETERS)
+        result = run_backtest(
+            val_bars, initial_capital=initial_capital, costs=costs,
+            constraints=constraints, signal_policy=policy, signal_history=dev_bars,
+        )
+        record = _exp013_run_record(
+            result, start=val_start, end=val_end, benchmark=benchmark,
+        )
+        if not record["diagnostics"]["accounting_reconciliation"]["passed"]:
+            raise ArithmeticError(f"EXP-013 validation {scenario} strategy accounting failed")
+        cost_records[scenario] = record
+    decision = _exp013_economic_gates(cost_records, benchmarks)
+    return {
+        **output,
+        "instrument": "BTCUSDT Spot",
+        "timeframe": "1d UTC",
+        "strategy": "causal regime-adaptive long-only breakout/mean-reversion EA",
+        "config_id": EXP013_CONFIG_ID,
+        "parameters": EXP013_PARAMETERS,
+        "initial_capital_usdt": initial_capital,
+        "cost_scenarios_bps": {name: asdict(model) for name, model in EXP013_COSTS.items()},
+        "data": {
+            "source": "Binance Vision Spot monthly klines",
+            "loaded_period": f"{dev_start.isoformat()} through {val_end.isoformat()}",
+            "archive_count_loaded": loaded.archive_count,
+            "rows_loaded": len(loaded.bars),
+            "development_rows": len(dev_bars),
+            "validation_rows": len(val_bars),
+            "download_manifest_sha256": loaded.manifest_sha256,
+            "validation_years_opened": True,
+            "2024_2025_opened": False,
+        },
+        "validation": {
+            "opened": True,
+            "strategy_runs": len(EXP013_COSTS),
+            "benchmarks": benchmarks,
+            "cost_scenarios": cost_records,
+            "economic_decision": decision,
+        },
+        "engine_sha256": _sha256_file(Path(__file__)),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description="Run deterministic research with the existing engine.")
     parser.add_argument("--dataset-dir", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--experiment", choices=("EXP-001", "TRL-003", "TRL-004", "TRL-005", "TRL-008-F", "TRL-009"), default="EXP-001")
+    parser.add_argument("--experiment", choices=("EXP-001", "EXP-013", "TRL-003", "TRL-004", "TRL-005", "TRL-008-F", "TRL-009"), default="EXP-001")
     parser.add_argument("--phase", choices=("development", "validation", "complete"), default="development")
     parser.add_argument("--development-results")
     args = parser.parse_args()
@@ -3355,6 +3727,17 @@ def main():
         if args.phase != "development" or args.development_results:
             parser.error("--phase and --development-results apply only to TRL-005")
         result = run_trl004(args.dataset_dir)
+    elif args.experiment == "EXP-013":
+        if args.phase == "development":
+            if args.development_results:
+                parser.error("EXP-013 development does not accept --development-results")
+            result = run_exp013_development(args.dataset_dir)
+        elif args.phase == "validation":
+            if not args.development_results:
+                parser.error("EXP-013 validation requires --development-results")
+            result = run_exp013_validation(args.dataset_dir, args.development_results)
+        else:
+            parser.error("EXP-013 supports only separate development and validation phases")
     elif args.experiment == "TRL-005":
         result = run_trl005(
             args.dataset_dir, phase=args.phase, development_result_path=args.development_results

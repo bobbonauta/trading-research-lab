@@ -11,6 +11,7 @@ from pathlib import Path
 
 from backtest import (
     Bar,
+    BASE_COSTS,
     CostModel,
     ForexCostModel,
     QuantityConstraints,
@@ -28,6 +29,7 @@ from backtest import (
     _trl009_weekly_history_gap,
     _trl009_accounting_reconciliation,
     _trl009_development_gates,
+    _cash_accounting_reconciliation,
 )
 
 
@@ -829,6 +831,44 @@ class BacktestTests(unittest.TestCase):
                          (bars[15].session, bars[16].session, 110))
         self.assertEqual((sell.signal_session, sell.fill_session, sell.reference_price, sell.reason),
                          (bars[17].session, bars[18].session, 90, "exp004_time_stop"))
+
+    def test_exp013_adaptive_policy_switches_between_trend_and_mean_reversion(self):
+        parameters = {
+            "regime_period": 20, "ema_fast_period": 20, "ema_slow_period": 80,
+            "trend_threshold": 0.35, "breakout_lookback": 20,
+            "trend_exit_lookback": 10, "trend_max_hold": 40,
+            "rsi_period": 2, "rsi_entry": 10.0, "rsi_exit": 50.0,
+            "mean_max_hold": 5,
+        }
+        policy = make_exp_strategy_policy("EXP-013", parameters)
+        rising = make_bars([100.0 + 0.1 * index for index in range(100)] + [120.0])
+        trend_decision = policy(rising, False, 0)
+        self.assertIsNotNone(trend_decision)
+        self.assertEqual(trend_decision.reason, "exp013_trend_breakout")
+
+        mean_reversion_bars = make_bars([100.0] * 100 + [90.0])
+        mean_decision = policy(mean_reversion_bars, False, 0)
+        self.assertIsNotNone(mean_decision)
+        self.assertEqual(mean_decision.reason, "exp013_mean_reversion_entry")
+        timed_exit = policy(mean_reversion_bars, True, 5)
+        self.assertIsNotNone(timed_exit)
+        self.assertEqual(timed_exit.reason, "exp013_mean_reversion_time_exit")
+
+    def test_cash_accounting_reconciliation_accepts_a_funded_long_trade(self):
+        bars = make_bars([100.0, 101.0, 102.0])
+
+        def policy(history, position, bars_held):
+            if position is False and history[-1].session == bars[0].session:
+                return SignalDecision("BUY", "exp013_mean_reversion_entry")
+            if position is True and history[-1].session == bars[1].session:
+                return SignalDecision("SELL", "exp013_mean_reversion_exit")
+            return None
+
+        result = run_backtest(
+            bars, initial_capital=10_000.0, costs=BASE_COSTS,
+            constraints=BTC_LIKE, signal_policy=policy,
+        )
+        self.assertTrue(_cash_accounting_reconciliation(result)["passed"])
 
     def test_monthly_loader_ignores_unrequested_archives_for_frozen_subperiods(self):
         with tempfile.TemporaryDirectory() as temporary:
