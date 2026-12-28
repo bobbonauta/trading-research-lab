@@ -715,3 +715,10 @@ Il calendario esistente usa domenica 17:00–venerdì 17:00 `America/New_York` c
 - **Esito sviluppo:** il runner congelato ha usato 1.461 barre ETH 2018–2021 e 48 trade in ciascuno scenario. Base: rendimento netto `+294,53%`, profit factor `1,924`, max drawdown `56,58%`, costi `2.387,57 USDT`; stress: `+244,92%`, profit factor `1,797`, max drawdown `57,19%`, costi `4.372,09 USDT`. Buy-and-hold ETH: `+400,12%` base e `+398,72%` stress. La contabilità passa e tutti i gate di sviluppo passano.
 - **Selezione congelata:** `EXP-017/VOL_EXPANSION_ER5_ETH` ammessa alla sola validazione ETH 2022–2023. Nessun test 2024–2025 o paper trading è aperto.
 - **Artefatto locale:** `data/binance/spot/monthly/klines/ETHUSDT/1d/EXP-017-development.json`, 117.061 byte, SHA-256 `4b287074f8497d67cc743f245af9f68437541c73b71d312c381226d21b7d4b0d`; escluso da Git tramite `data/`.
+
+#### EXP-017 — esito validazione fuori campione
+
+- **Finestra e dati:** 730 barre ETH 2022–2023, con 1.461 barre di sviluppo usate soltanto come warm-up causale; capitale nuovo 10.000 USDT per scenario.
+- **Esito:** base: rendimento netto `+15,47%`, profit factor `1,196`, max drawdown `23,43%`, costi `679,71 USDT`, 21 trade; stress: `+8,87%`, profit factor `1,111`, max drawdown `26,68%`, costi `1.320,03 USDT`, 21 trade. Buy-and-hold ETH: `−38,10%` base e `−38,27%` stress. La contabilità passa e i gate di rendimento, PF e drawdown passano, ma fallisce il gate di almeno 30 trade.
+- **Classificazione:** `INCONCLUSIVE`; non è evidenza sufficiente di un vantaggio riproducibile, non viene aperto il test 2024–2025 e non viene avviato paper trading.
+- **Artefatto locale:** `data/binance/spot/monthly/klines/ETHUSDT/1d/EXP-017-validation.json`, 57.319 byte, SHA-256 `74a5f59f86848fcbc96abb2cefe632e46ccc56b494204c80f79e7786abccb9d1`; escluso da Git tramite `data/`.
