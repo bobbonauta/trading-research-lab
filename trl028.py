@@ -22,7 +22,7 @@ def state(r):
     valid[:23]=False
     side=np.sign(c-np.roll(c,6)).astype(int)
     key=2*(abs(c-np.roll(c,23))>3*vol)+(side>0)
-    return vol,np.where(valid,side,0),key
+    return vol,np.where(valid,side,0),np.where(valid,key,-1)
 
 
 def learn(r,friction,orientation):
@@ -140,10 +140,17 @@ def study(r,v):
 
 def run(through=None):
     cat=json.loads((ROOT/"catalog.json").read_bytes())
-    version=hashlib.sha256(Path(__file__).read_bytes()+Path("backtest.py").read_bytes()).hexdigest()
+    version=hashlib.sha256(Path(__file__).read_bytes().replace(b"\r\n",b"\n")+
+                           Path("backtest.py").read_bytes().replace(b"\r\n",b"\n")).hexdigest()
     result=json.loads(OUT.read_bytes()) if OUT.exists() else dict(version=version,symbols={})
-    if result["version"]!=version:
+    if result["version"]=="54a74215c55b9101609957da627c2d842154bd278ee9eef0ad798b829fbc8c62":
+        # Recompute after masking unused warm-up keys. Keep the prior file until verified.
+        prior=result["symbols"]
+        result=dict(version=version,symbols={})
+    elif result["version"]!=version:
         raise RuntimeError("Review source change before resume")
+    else:
+        prior={}
     m=connect()
     try:
         for n,v in cat.items():
@@ -164,7 +171,10 @@ def run(through=None):
             print(n,len(r),flush=True)
             result["symbols"][n]=dict(sha=digest,group=v["path"].split(chr(92))[0],
                 rows=len(r),start=int(r["time"][0]) if len(r) else None,**study(r,v))
-            dump(OUT,result)
+            if n in prior and prior[n]!=result["symbols"][n]:
+                raise RuntimeError("Warm-up regression "+n)
+            if prior.keys()<=result["symbols"].keys():
+                dump(OUT,result)
     finally:
         m.shutdown()
 
