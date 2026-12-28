@@ -722,3 +722,7 @@ Il calendario esistente usa domenica 17:00–venerdì 17:00 `America/New_York` c
 - **Esito:** base: rendimento netto `+15,47%`, profit factor `1,196`, max drawdown `23,43%`, costi `679,71 USDT`, 21 trade; stress: `+8,87%`, profit factor `1,111`, max drawdown `26,68%`, costi `1.320,03 USDT`, 21 trade. Buy-and-hold ETH: `−38,10%` base e `−38,27%` stress. La contabilità passa e i gate di rendimento, PF e drawdown passano, ma fallisce il gate di almeno 30 trade.
 - **Classificazione:** `INCONCLUSIVE`; non è evidenza sufficiente di un vantaggio riproducibile, non viene aperto il test 2024–2025 e non viene avviato paper trading.
 - **Artefatto locale:** `data/binance/spot/monthly/klines/ETHUSDT/1d/EXP-017-validation.json`, 57.319 byte, SHA-256 `74a5f59f86848fcbc96abb2cefe632e46ccc56b494204c80f79e7786abccb9d1`; escluso da Git tramite `data/`.
+
+#### EXP-016/017 — concentrazione dei profitti in validazione
+
+Codex, revisione su 1c90d71 dei due JSON di validazione sopra indicati. Diagnostica post hoc sui trade 2022–2023. Sottraendo il massimo dalla somma dei net_pnl, a quantità storiche invariate, restano −1.003,95 e −1.484,80 USDT su BTC e −839,25 e −1.417,28 USDT su ETH (base e stress). Il miglior trade supera l'intero utile in ciascuno scenario. Nessuna risimulazione del capitale. I due campioni contemporanei restano separati. Esiti inconclusivi confermati, nessuna promozione.
