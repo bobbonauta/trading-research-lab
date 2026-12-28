@@ -12,6 +12,7 @@ credentials/
 *.secret
 
 # Local identity, editor, and machine-specific files
+/MT5-TRL/
 *.local
 *.user
 .vscode/
