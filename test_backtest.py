@@ -909,6 +909,15 @@ class BacktestTests(unittest.TestCase):
             self.assertEqual(policy(bars, side, 168).action, "EXIT")
             self.assertEqual(policy(bars, "SELL" if sign == 1 else "BUY", 1).action, "EXIT")
 
+    def test_exp022_realized_peak_floor_and_recovery(self):
+        from backtest import exp022_multiplier
+        from types import SimpleNamespace
+        closed = []
+        self.assertEqual(exp022_multiplier(closed), 1)
+        for pnl, expected in [(1000, 1), (-550, .5), (-550, .25), (880, .8), (220, 1)]:
+            closed.append(SimpleNamespace(net_pnl=pnl))
+            self.assertAlmostEqual(exp022_multiplier(closed), expected)
+
     def test_exp020_uses_only_closed_net_losses_and_recovers(self):
         from backtest import exp020_multiplier
         from types import SimpleNamespace

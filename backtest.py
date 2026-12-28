@@ -4090,8 +4090,16 @@ def exp020_multiplier(closed):
     return 1 - .1 * sum(t.net_pnl < 0 for t in closed[-5:])
 
 
-def run_trl011(root, development=None, *, regime=False, feedback=False):
-    if regime and feedback:
+def exp022_multiplier(closed):
+    capital = peak = 10000.0
+    for trade in closed:
+        capital += trade.net_pnl
+        peak = max(peak, capital)
+    return max(.25, 1 - (1 - capital / peak) / .10)
+
+
+def run_trl011(root, development=None, *, regime=False, feedback=False, drawdown=False):
+    if sum((regime, feedback, drawdown)) > 1:
         raise ValueError("only one frozen policy allowed")
     root = Path(root)
     years = range(2019, 2022)
@@ -4099,6 +4107,8 @@ def run_trl011(root, development=None, *, regime=False, feedback=False):
         approved = None if regime else "1AF001BF7B57C5BC4F6616BC80B7C140AC0852DBC5C2051AE958C6EA803D9726"
         if feedback:
             approved = "50DD0C4BF0A26D732B750000FAF38DF4D29D97ACECB6AA00ED10478FA113C24B"
+        if drawdown:
+            approved = None
         if _sha256_file(Path(development)).upper() != approved:
             raise ValueError("unapproved development selection")
         prior = json.loads(Path(development).read_text())
@@ -4119,7 +4129,7 @@ def run_trl011(root, development=None, *, regime=False, feedback=False):
             bars = tuple(b for b in data.bars if b.session.startswith(str(year)))
             args = dict(initial_capital=10000, costs=costs, constraints=rules)
             result = run_backtest(bars, **args, signal_history=history, signal_policy=exp019 if regime else exp018,
-                                  cash_multiplier=exp020_multiplier if feedback else None)
+                                  cash_multiplier=exp022_multiplier if drawdown else exp020_multiplier if feedback else None)
             benchmark = run_buy_and_hold(bars, **args)
             row = annual[year] = {}
             for label, run in (("strategy", result), ("benchmark", benchmark)):
@@ -4137,7 +4147,7 @@ def run_trl011(root, development=None, *, regime=False, feedback=False):
         out["scenarios"][name] = dict(annual=annual, costs=asdict(costs), count=len(pnl),
             net=fsum(pnl), excluding_best=residual, pf=pf, positive=positive, risk=risk,
             passed=len(pnl)>=30 and residual>0 and pf is not None and pf>1 and positive*2>len(years) and risk)
-    if regime or feedback:
+    if regime or feedback or drawdown:
         phase = "development" if development is None else "validation"
         baseline = root / f"TRL-011-{phase}.json"
         expected = ("1AF001BF7B57C5BC4F6616BC80B7C140AC0852DBC5C2051AE958C6EA803D9726"
@@ -4147,15 +4157,15 @@ def run_trl011(root, development=None, *, regime=False, feedback=False):
         reference = json.loads(baseline.read_text())
         if any(out[k] != reference[k] for k in ("filters", "manifest")):
             raise ValueError("inconsistent baseline inputs")
-        out.update(experiment="EXP-020" if feedback else "EXP-019", phase=phase, baseline_sha256=expected)
+        out.update(experiment="EXP-022" if drawdown else "EXP-020" if feedback else "EXP-019", phase=phase, baseline_sha256=expected)
         for name, scenario in out["scenarios"].items():
-            if feedback:
+            if feedback or drawdown:
                 original = reference["scenarios"][name]
                 def dates(record):
                     return [(t["entry"]["fill_session"], t["exit"]["fill_session"])
                             for row in record["annual"].values() for t in row["trades"]]
                 if dates(scenario) != dates(original):
-                    raise ArithmeticError("EXP-020 changed execution dates")
+                    raise ArithmeticError("adaptive sizing changed execution dates")
                 def max_dd(record):
                     return max(r["strategy"]["max_drawdown_pct"] for r in record["annual"].values())
                 scenario["dd_delta_pp"] = max_dd(scenario) - max_dd(original)
