@@ -868,3 +868,13 @@ TRL-022 CONCLUSA — EXP-023 SCARTATA. Protocollo 0f48c89, codice ffd6928, 92 te
 | Direzionale stress | 5,56 | 33,03 | −27,47 | 0,490 | 0,283% | 45 |
 
 Adattiva base −0,2623%, media −0,213 USD per operazione, peggiore −2,15 USD, 2 stop, 122,59 ore esposte. Stress −0,4222%. Nei 56 giorni direzionali entrambe −8,89 USD base. Nei 67 restanti inversione −17,34 contro −2,59 USD. Superate numerosità e soglia DD. Falliti netto, PF e confronto in entrambi gli scenari. Nessuna validazione economica ottobre–dicembre, nessuna modifica dei parametri o promozione. Nessun push.
+
+### TRL-023 — EXP-024, Codex, 2026-12-28, da edeac1b, IN TEST
+
+Un tentativo. Ipotesi: la continuazione del movimento mattutino può coprire i costi se la direzione è coerente, la volatilità sufficiente e lo spread contenuto. Rischi: esaurimento del movimento, selezione su sviluppo già esplorato, pochi segnali. Stessi dati e convenzioni di EXP-023, orologio nominale server EURUSD H1, finestra 08–14, ingresso al primo millisecondo dalle 14, uscita dalle 15 o stop a 20 pip dalla chiusura segnale. Simultaneità al peggior lato, controlli qualità invariati. Aprile–settembre 2026 sviluppo, digest riconfermato. Solo se ammessa, ottobre–24 dicembre validazione con capitale ripristinato. Nessun altro periodo.
+
+Seguire sempre il segno del movimento fra primo e ultimo dei sei close H1. Nessuna inversione. Filtro: efficienza EXP-023 >=0,5, radice della media dei quadrati delle cinque variazioni orarie >=4 pip (oltre costi stress) e spread all'ingresso <=0,3 pip. Altrimenti flat. Baseline stessa direzione e dimensionamento senza i tre filtri, invariato limite comune di 1 pip. Nessuna ottimizzazione.
+
+10000 USD, leva 30. Quantità comune intera in migliaia di EUR, minimo 1 massimo 5. Dividere 10 USD per il costo di rischio per 1000 EUR, arrotondare in basso e astenersi se sotto minimo. Costo di rischio = 0,10 USD per pip per (massimo tra distanza dal lato eseguibile allo stop in pip e due volte volatilità oraria in pip, più 2,6 pip per slippage e commissioni stress). Gap possono superare il budget. Costi EXP-023 per lato: spread osservato conteggiato una volta per round trip, slippage 0,3/0,6 pip e commissione 3,50/7 USD per 100k base/stress, niente overnight. Ipotesi Raw, nessuna attestazione di eseguibilità live.
+
+Gate invariati per fase: sia base sia stress >=30 operazioni filtrate, netto positivo, PF >1, DD tick <2%, netto superiore alla baseline, contabilità riconciliata. Fallimento comporta scarto e STOP. Commit prima dei rendimenti e prima di eventuale validazione. Nessun ordine demo o reale, nessun push.
