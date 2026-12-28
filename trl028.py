@@ -14,19 +14,47 @@ def allowed(t):
     return (t<1704067200)|((t>=1767225600)&(t<1790812800))
 
 
-def state(r):
+def session_windows(t,schedule):
+    """24 observed bars, with no missing scheduled hour. Nominal server clock."""
+    hour=3600
+    week=168*hour
+    starts=np.arange(168)*hour
+    opened=np.zeros(168,bool)
+    if not schedule:
+        raise ValueError("Missing session calendar")
+    for day,a,b in schedule:
+        if not (0<=day<7 and 0<=a<86400 and 0<=b<=86400):
+            raise ValueError("Invalid session")
+        start=day*86400+a
+        duration=b-a if b>a else b-a+86400
+        opened |= ((starts-start)%week<duration)|((start-starts)%week<hour)
+    delta=np.diff(t)
+    bad=(delta!=hour)
+    years=t.astype("datetime64[s]").astype("datetime64[Y]")
+    for i in np.flatnonzero((delta>hour)&(delta<=73*hour)&(delta%hour==0)):
+        if t[i]%hour==0:
+            missing=np.arange(t[i]//hour+1,t[i+1]//hour)
+            bad[i]=opened[(missing+96)%168].any()
+    bad |= years[1:]!=years[:-1]
+    count=np.r_[0,np.cumsum(bad)]
+    return np.r_[np.zeros(min(23,len(t)),bool),count[23:]==count[:-23]]
+
+
+def state(r,schedule=None):
     t,c=r["time"],r["close"]
     width=np.convolve(r["high"]-r["low"],np.ones(24)/24,"valid")
     vol=np.r_[np.zeros(23),width]
     valid=(t-np.roll(t,23)==23*3600)&(vol>0)
+    if schedule is not None:
+        valid=session_windows(t,schedule)&(vol>0)
     valid[:23]=False
     side=np.sign(c-np.roll(c,6)).astype(int)
     key=2*(abs(c-np.roll(c,23))>3*vol)+(side>0)
     return vol,np.where(valid,side,0),np.where(valid,key,-1)
 
 
-def learn(r,friction,orientation):
-    vol,side,key=state(r)
+def learn(r,friction,orientation,schedule=None):
+    vol,side,key=state(r,schedule)
     t=r["time"]
     i=np.flatnonzero((side!=0)&(t//3600%4==0)&(np.roll(t,-5)-t==18000)
                      &(t//86400==np.roll(t,-5)//86400))
@@ -97,7 +125,7 @@ def replay(bars,features,v,mode,accept,spread,stress):
         rejected=Counter(z.detail for z in result.rejected_orders),counts=counts)
 
 
-def study(r,v):
+def study(r,v,schedule=None):
     years=r["time"].astype("datetime64[s]").astype("datetime64[Y]").astype(int)+1970
     history=[]
     folds={}
@@ -124,10 +152,14 @@ def study(r,v):
                 times=np.datetime_as_string(a["time"].astype("datetime64[s]"),unit="s",timezone="UTC")
                 bars=[Bar(str(t),float(o),float(h),float(l),float(c))
                       for t,o,h,l,c in zip(times,a["open"],a["high"],a["low"],a["close"])]
-                features=dict(zip(times,zip(*state(a),a["time"]//3600%24)))
+                features=dict(zip(times,zip(*state(a,schedule),a["time"]//3600%24)))
                 fold=folds[y]=dict(spread=spread,train=len(train),test=len(a),rules={})
+                if schedule is not None:
+                    old=state(a)[1]!=0
+                    new=state(a,schedule)[1]!=0
+                    fold["recovered"]=int((new&~old).sum())
                 for mode,orientation in MODES.items():
-                    accept=list(range(4)) if mode=="benchmark" else learn(train,friction,orientation)
+                    accept=list(range(4)) if mode=="benchmark" else learn(train,friction,orientation,schedule)
                     fold["rules"][mode]=accept
                     fold[mode]=[replay(bars,features,v,mode,accept,spread,m) for m in (1,2)]
             else:
@@ -138,11 +170,20 @@ def study(r,v):
     return dict(folds=folds,excluded=reasons)
 
 
-def run(through=None):
+def run(through=None, *, calendar=False):
     cat=json.loads((ROOT/"catalog.json").read_bytes())
     version=hashlib.sha256(Path(__file__).read_bytes().replace(b"\r\n",b"\n")+
                            Path("backtest.py").read_bytes().replace(b"\r\n",b"\n")).hexdigest()
-    result=json.loads(OUT.read_bytes()) if OUT.exists() else dict(version=version,symbols={})
+    target=OUT
+    if calendar:
+        from trl027_audit import sessions
+        hours=sessions()
+        original=json.loads(OUT.read_bytes())["symbols"]
+        target=OUT.with_name("trl029.json")
+        version=hashlib.sha256((version+json.dumps({n:hours[n] for n in sorted(original)})).encode()).hexdigest()
+    result=json.loads(target.read_bytes()) if target.exists() else dict(version=version,symbols={})
+    if not calendar and result["version"].startswith("a85884d6a0c2ad1e"):
+        result["version"]=version
     if result["version"]=="54a74215c55b9101609957da627c2d842154bd278ee9eef0ad798b829fbc8c62":
         # Recompute after masking unused warm-up keys. Keep the prior file until verified.
         prior=result["symbols"]
@@ -163,21 +204,31 @@ def run(through=None):
             if raw is None or m.last_error()[0]!=1:
                 raise RuntimeError((n,m.last_error()[0]))
             r=raw[allowed(raw["time"])]
+            if calendar and original[n]["start"] is not None:
+                r=r[r["time"]>=original[n]["start"]]
             digest=hashlib.sha256(b"".join(r[k].tobytes() for k in r.dtype.names)+json.dumps(v,sort_keys=True).encode()).hexdigest()
+            if calendar and digest!=original[n]["sha"]:
+                raise RuntimeError("Unmatched TRL-028 sample "+n)
             if n in result["symbols"]:
                 if result["symbols"][n]["sha"]!=digest:
                     raise RuntimeError("history changed "+n)
                 continue
             print(n,len(r),flush=True)
             result["symbols"][n]=dict(sha=digest,group=v["path"].split(chr(92))[0],
-                rows=len(r),start=int(r["time"][0]) if len(r) else None,**study(r,v))
+                rows=len(r),start=int(r["time"][0]) if len(r) else None,**study(r,v,hours[n] if calendar else None))
+            if calendar:
+                for fold in result["symbols"][n]["folds"].values():
+                    for old,new in (("031","033"),("032","034")):
+                        fold[new]=fold.pop(old)
+                        fold["rules"][new]=fold["rules"].pop(old)
             if n in prior and prior[n]!=result["symbols"][n]:
                 raise RuntimeError("Warm-up regression "+n)
             if prior.keys()<=result["symbols"].keys():
-                dump(OUT,result)
+                dump(target,result)
     finally:
         m.shutdown()
 
 
 if __name__=="__main__":
-    run()
+    import sys
+    run(calendar="--trl029" in sys.argv)

@@ -4,7 +4,7 @@ Trading Research Lab is an independent quantitative research project for proposi
 
 ## Current verified state
 
-The canonical local workspace is `E:\EA Tester`; this public repository contains the permanent directives, one experiment register, one deterministic Python engine, and technical tests. Python 3.11.5 is available and the full synthetic/technical suite passes (106 tests). The tick replays also use NumPy (tested with 2.4.6). No external backtest service is required.
+The canonical local workspace is `E:\EA Tester`; this public repository contains the permanent directives, one experiment register, one deterministic Python engine, and technical tests. Python 3.11.5 is available and the full synthetic/technical suite passes (111 tests). The tick replays also use NumPy (tested with 2.4.6). No external backtest service is required.
 
 Verified Binance Vision Spot daily archives for BTCUSDT and ETHUSDT (2018–2025) exist locally under the ignored `data/` directory. Official checksum files, ZIP integrity, UTC daily grids, and exchange-filter snapshots were verified locally. Raw archives and generated JSON results are not published because redistribution rights for the data and derived files have not been established.
 
@@ -13,6 +13,12 @@ EXP-013 was rejected in development. EXP-014 and EXP-015 were inconclusive for l
 ## TRL-026 research monitor
 
 Three hypotheses were screened on five instruments. None qualified for chronological validation. All reported P&L comes from historical simulations. See [the experiment register](EXPERIMENTS.md) for exclusions.
+
+## TRL-028 and TRL-029 historical research
+
+Run `python -B trl028.py` and `python -B trl028_report.py` in the project environment for the original annual walk-forward study. Add `--trl029` to both commands for the paired replication. This requires the original local checkpoint, the same broker history and the session inventory exported by the demo observer. The replication checks the bar and contract hashes against the baseline. Broker history can change. Keep the original evidence if a comparison fails.
+
+The new signal window accepts scheduled breaks between 24 observed H1 bars. Missing tradable hours invalidate the window. Execution and training labels still require uninterrupted hours. Current weekly sessions cannot establish historical holiday schedules. These are historical simulations with annual statistical learning. No orders are sent. Local terminal configuration and broker archives stay outside Git.
 
 ## TRL-027 shared recurrent model
 

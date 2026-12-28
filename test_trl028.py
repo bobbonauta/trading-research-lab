@@ -5,6 +5,26 @@ from trl028_report import sign, eligible
 
 
 class WalkTests(unittest.TestCase):
+    def test_scheduled_break_and_partial_open(self):
+        from trl028 import session_windows
+        h=3600
+        start=int(np.datetime64("2023-01-02T01","s").astype(int))
+        times=start+np.r_[0:23,24]*h
+        hours=[(d,3720,86340) for d in range(1,6)]
+        self.assertTrue(session_windows(times,hours)[-1])
+        self.assertFalse(session_windows(times,hours+[(2,3599,3600)])[-1])
+        times[-1]+=h
+        self.assertFalse(session_windows(times,hours)[-1])
+
+    def test_weekend_and_year_boundary(self):
+        from trl028 import session_windows
+        hours=[(d,0,86400) for d in range(1,6)]
+        def window(friday):
+            return int(np.datetime64(friday,"s").astype(int))+np.r_[1:24,72]*3600
+        self.assertTrue(session_windows(window("2023-01-06"),hours)[-1])
+        self.assertFalse(session_windows(window("2022-12-30"),hours)[-1])
+        self.assertFalse(session_windows(window("2023-01-06"),hours+[(0,1,100)])[-1])
+
     def test_reserved_samples(self):
         dates=np.array(["2023-12-31","2024-01-01","2025-12-31","2026-01-01",
                         "2026-09-30","2026-10-01","2027-01-01"],dtype="datetime64[s]")

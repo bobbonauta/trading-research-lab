@@ -36,11 +36,13 @@ def eligible(pairs):
             all(a["n"]>=30 and a["dd"]<.02 and not a["gaps"] and not b["gaps"] for a,b in pairs))
 
 
-def report(symbols):
+def report(symbols,calendar=False):
     print("symbols",len(symbols),"bars",sum(v["rows"] for v in symbols.values()))
     print("tested",Counter(v["group"] for v in symbols.values() if v["folds"]))
     print("no folds",[n for n,v in symbols.items() if not v["folds"]])
-    for mode in MODES:
+    if calendar:
+        print("recovered",sum(f["recovered"] for v in symbols.values() for f in v["folds"].values()))
+    for mode in (("benchmark","033","034") if calendar else MODES):
         passed=set(symbols)
         for i in range(2):
             history=defaultdict(list)
@@ -70,8 +72,16 @@ def report(symbols):
 
 
 if __name__=="__main__":
-    symbols=json.loads(OUT.read_bytes())["symbols"]
+    import sys
+    calendar="--trl029" in sys.argv
+    target=OUT.with_name("trl029.json") if calendar else OUT
+    symbols=json.loads(target.read_bytes())["symbols"]
     cat=json.loads((ROOT/"catalog.json").read_bytes())
     if set(symbols)!={n for n,v in cat.items() if not v["reason"] and not v["usd_base"]}:
         raise SystemExit("Incomplete checkpoint")
-    report(symbols)
+    if calendar:
+        original=json.loads(OUT.read_bytes())["symbols"]
+        for n,v in symbols.items():
+            if v["sha"]!=original[n]["sha"] or v["folds"].keys()!=original[n]["folds"].keys():
+                raise SystemExit("Unmatched baseline "+n)
+    report(symbols,calendar)
