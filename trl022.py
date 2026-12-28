@@ -21,7 +21,7 @@ def signal(closes):
     return ("BUY" if move > 0 else "SELL"), bool(follow)
 
 
-def prepare(day, r):
+def prepare(day, r, *, filtered=False):
     # Nominal MT5 wall time encoded on a fixed axis, no UTC alignment claim.
     start = int(day) * DAY
     x = r["time_msc"] - start
@@ -56,10 +56,24 @@ def prepare(day, r):
     ticks = [ForexTick.from_mt5(boundary + timedelta(milliseconds=int(t)-start-14*H),
                                b, a, digits=5, continuous=True)
              for t, b, a in zip(times, bids, asks)]
-    return decision, int(closes[-1]), boundary, ticks
+    result = decision, int(closes[-1]), boundary, ticks
+    return (*result, closes) if filtered else result
 
 
-def replay(months):
+def exposure024(closes, tick):
+    """Return EUR size and first reason for abstention, using only the entry quote."""
+    side, efficient = signal(closes)
+    rms = float(np.sqrt(np.mean(np.diff(closes)**2))) / 10
+    spread = round((tick.ask - tick.bid)*100000)
+    price = tick.ask if side == "BUY" else tick.bid
+    distance = 20 + (round(price*100000) - int(closes[-1])) * (1 if side == "BUY" else -1) / 10
+    units = min(5, int(100 / (max(distance, 2*rms) + 2.6)))
+    reason = ("risk" if not units else "direction" if not efficient else
+              "volatility" if rms < 4 else "entry_spread" if spread > 3 else None)
+    return units*1000, reason
+
+
+def replay(months, *, filtered=False):
     books = {name: [] for name in ("adaptive", "follow", "adaptive_stress", "follow_stress")}
     skipped = {}
     digest = hashlib.sha256()
@@ -74,13 +88,18 @@ def replay(months):
             raise ValueError("missing or reversed data")
         for day in np.unique(days):
             lo, hi = np.searchsorted(days, [day, day+1])
-            sample = prepare(day, rows[lo:hi])
+            sample = prepare(day, rows[lo:hi], filtered=filtered)
             if isinstance(sample, str):
                 skipped[sample] = skipped.get(sample, 0) + 1
                 continue
-            (trend, follow), close, at, ticks = sample
+            (trend, follow), close, at, ticks = sample[:4]
+            quantity, reason = exposure024(sample[4], ticks[0]) if filtered else (1000, None)
+            if reason:
+                skipped[reason] = skipped.get(reason, 0) + 1
             for name, book in books.items():
-                side = trend if follow or name.startswith("follow") else ("SELL" if trend == "BUY" else "BUY")
+                if not quantity or (reason and name.startswith("adaptive")):
+                    continue
+                side = trend if filtered or follow or name.startswith("follow") else ("SELL" if trend == "BUY" else "BUY")
                 sign = 1 if side == "BUY" else -1
                 stop = (close - sign*200)/100000
                 mark = ticks[0].bid if sign == 1 else ticks[0].ask
@@ -92,23 +111,25 @@ def replay(months):
                 capital = 10000 + sum(v["net"] for v in book)
                 trade = execute_eurusd_ticks(
                     ticks, signal_close=at, exit_close=at+timedelta(hours=1),
-                    side=side, quantity=1000, stop=stop, costs=ForexCostModel(0, .3*mult, 3.5*mult),
+                    side=side, quantity=quantity, stop=stop, costs=ForexCostModel(0, .3*mult, 3.5*mult),
                     rules=QuantityConstraints(1000, 1000, 20000000), tick_size=.00001,
                     min_stop_ticks=0, max_gap=timedelta(seconds=60), equity_usd=capital,
                     leverage=30, rollovers=(), zero_spread_confirmed=True)
                 entry, exit_ = trade.entry, trade.exit
                 end = datetime.fromisoformat(exit_.fill_session)
                 marks = np.array([t.bid if sign == 1 else t.ask for t in ticks if t.at <= end])
-                expected = sign*1000*(marks[-1]-entry.fill_price-sign*.00003*mult)-.07*mult
+                expected = quantity*(sign*(marks[-1]-entry.fill_price)-.00003*mult-.00007*mult)
                 if not isclose(expected, trade.net_pnl, abs_tol=1e-8):
                     raise ValueError("accounting mismatch")
-                curve = capital - entry.commission + sign*1000*(marks-entry.fill_price)
+                curve = capital - entry.commission + sign*quantity*(marks-entry.fill_price)
                 curve = np.append(curve, capital+trade.net_pnl)
                 peak = np.maximum.accumulate(np.maximum(curve, book[-1]["peak"] if book else 10000))
                 book.append(dict(day=str(at.date()), side=side, trend=follow, net=trade.net_pnl,
                                  costs=trade.total_costs, gross=trade.gross_pnl, peak=float(peak[-1]),
                                  dd=float(max(1-curve/peak)), seconds=(end-ticks[0].at).total_seconds(),
                                  stop=exit_.reason == "tick_stop"))
+                if filtered:
+                    book[-1]["quantity"] = quantity
     return dict(digest=digest.hexdigest(), skipped=skipped, books=books)
 
 
