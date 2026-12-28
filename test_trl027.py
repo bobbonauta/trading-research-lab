@@ -8,6 +8,8 @@ class ResearchTests(unittest.TestCase):
     def test_calendar_preflight(self):
         from trl027_audit import preflight, DAY, CONTROL, VALIDATION, RESERVED
         days=CONTROL+np.arange(90)*DAY
+        with self.assertRaisesRegex(ValueError,"still open"):
+            preflight(CONTROL,VALIDATION,days,asof=VALIDATION-1)
         with self.assertRaises(ValueError):
             preflight(CONTROL,CONTROL+15*DAY,days)
         with self.assertRaises(ValueError):

@@ -12,7 +12,9 @@ VALIDATION=CONTROL+90*DAY
 RESERVED=VALIDATION+91*DAY
 
 
-def preflight(start, stop, times):
+def preflight(start, stop, times, *, asof=None):
+    if asof is not None and asof<stop:
+        raise ValueError("Control window still open")
     days=np.unique(np.asarray(times,dtype=np.int64)//DAY)
     count=int(((days*DAY>=start)&(days*DAY<stop)).sum())
     if stop-start<30*DAY or count<30:
@@ -43,6 +45,13 @@ def gaps(times, schedule):
     return {"outside_current_hours":int((~inside).sum()),"unresolved_inside":int(inside.sum())}
 
 
+def checked(p, expected=None):
+    actual=hashlib.sha256(p.read_bytes()).hexdigest()
+    if actual!=p.with_suffix(".sha256").read_text() or (expected and actual!=expected):
+        raise ValueError("Invalid archive hash: "+p.name)
+    return np.load(p,mmap_mode="r",allow_pickle=False)
+
+
 def audit(cat):
     hours=sessions()
     days=set()
@@ -50,9 +59,20 @@ def audit(cat):
     for n,v in cat.items():
         if v["reason"]:
             continue
-        t=np.load(ROOT/(n+"-M5.npy"),mmap_mode="r")["time"]
+        t=checked(ROOT/(n+"-M5.npy"),v["bars"]["M5"][3])["time"]
+        parts=[t]
+        for path in sorted(ROOT.glob(n+"-M5-*.npy")):
+            day=int(path.stem.split("-")[-1])
+            stamps=checked(path)["time"]
+            if day<END or day%DAY or not len(stamps) or not np.all(stamps//DAY==day//DAY):
+                raise ValueError("Invalid increment day")
+            parts.append(stamps)
+        t=np.concatenate(parts)
+        if np.any(np.diff(t)<=0) or (t%300).any():
+            raise ValueError("Invalid M5 chronology")
         days.update((t//DAY).tolist())
-        out[n]=dict(sessions=hours.get(n,[]),gaps=gaps(t,hours.get(n)))
+        out[n]=dict(sessions=hours.get(n,[]),gaps=gaps(t,hours.get(n)),
+                    increments=len(parts)-1,last=int(t[-1]))
     dump(ROOT/"coverage.json",out)
     totals=Counter()
     for v in out.values():
@@ -101,16 +121,15 @@ if __name__=="__main__":
     import sys
     cat=json.loads((ROOT/"catalog.json").read_bytes())
     if "--update" in sys.argv:
-        update(cat)
-    audit(cat)
+        import msvcrt
+        with (ROOT/"update.lock").open("a+b") as lock:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+            update(cat)
+    observed=audit(cat)
     if "--preflight" in sys.argv:
-        days=set()
-        for n,v in cat.items():
-            if v["reason"]:
-                continue
-            for p in ROOT.glob(n+"-M5-*.npy"):
-                if hashlib.sha256(p.read_bytes()).hexdigest()!=p.with_suffix(".sha256").read_text():
-                    raise ValueError("Invalid increment")
-                times=np.load(p,allow_pickle=False)["time"]
-                days.update((times//DAY*DAY).tolist())
-        print("Control days",preflight(CONTROL,VALIDATION,list(days)))
+        try:
+            print("Control days",preflight(CONTROL,VALIDATION,np.array(list(observed))*DAY,
+                  asof=int(datetime.now(timezone.utc).timestamp())-DAY))
+        except ValueError as exc:
+            raise SystemExit("BLOCKED: "+str(exc))
