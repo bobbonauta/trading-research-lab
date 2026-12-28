@@ -780,3 +780,17 @@ Inventario in sola lettura. MetaEditor IC Markets EU 5.0.0.6410. Nelle cartelle 
 EURUSD HistData M1 Bid EST fisso 2018–2023. CRC superato su sei ZIP canonici (ASCII 2020, MT altri). Righe grezze 372607, 372530, 372335, 369502, 372865, 322638. Nel 2023 60 ripetizioni identiche e una inversione. Prima della deduplica 563 intervalli >60 minuti e <48 ore tra righe consecutive con inizio lun–gio e fine lun–ven, festività incluse. Ad esempio 3 aprile 07:59–11:00 EST. Il conteggio non identifica la causa. 2023 da escludere finché non riconciliato. Nessun Ask misurato. Lo storico 2018–2022 è già stato esplorato. GBPUSD, USDJPY, XAUUSD, USTEC, US500, DE40 e XTIUSD senza serie pluriennale locale verificata.
 
 Riferimenti pubblici IC Markets EU, da confermare per server e periodo. [Forex](https://cdn.icmarkets.eu/uploads/Foreign-Exchange-Product-Specificiation-Sheet.pdf) lotto 100000 minimo 0,01 e [oro](https://cdn.icmarkets.eu/uploads/Commodity-Specification-Sheet.pdf) contratto 100 minimo 0,01, Raw USD 7 per lotto andata e ritorno. XTIUSD contratto 100 minimo 0,5 commissione Raw zero. [Indici](https://www.icmarkets.eu/en/trading-markets/indices) spread medi indicativi US500 0,36 USTEC 1,57 DE40 1,46. [Specifiche](https://cdn.icmarkets.eu/uploads/Indices-Product-Specification-Sheet-20141.pdf) finanziamento da riconfermare. [Orari](https://www.icmarkets.eu/en/trading-pricing/trading-hours) GMT+2/+3. [Export MT5](https://www.metatrader5.com/en/terminal/help/trading/market_watch) disponibile in piattaforma, profondità server ignota. Servono tick Bid/Ask, calendario, costi overnight per verso, eventuali dividendi, conversioni e slippage. Modello EURUSD a spread fisso e finanziamento solo short non equivalente. Priorità tecnica EURUSD per confronto tra feed, nessuna selezione economica.
+
+### TRL-017 — Codex, 2026-12-28, da d606d85, PARZIALE
+
+Acquisizione tecnica locale [FXCM CandleData](https://github.com/fxcm/MarketData/blob/master/CandleData/README.md?plain=1), uso personale H1 UTC Bid/Ask. In data/fxcm/H1, 314 gzip per coppia, 942 totali. Settimana 53 assente (404) nel 2019–2022, settimana 27 del 2023 con sola intestazione per tutte e tre. CRC, schema, ordine interno, unicità per coppia e coerenza OHLC separata superati. Dimensioni e SHA-256 locali in audit017.json (SHA-256 27CEAA4B09014FA85799AE2B7FA196C125BAD8C4C715FB00FC12DCDC798E992C), senza confronto con impronte del fornitore. I file 53 del 2023 includono 89 barre per coppia del 2024 fino al 5 gennaio 21 UTC, lette nei controlli tecnici ed escluse dai totali. Originali invariati. Nessun test finale.
+
+| Coppia | Barre UTC 2018–2023 | Ask sotto Bid su almeno un campo | Di cui apertura o chiusura |
+|---|---:|---:|---:|
+| EURUSD | 37120 | 3507 | 1479 |
+| GBPUSD | 37113 | 1897 | 710 |
+| USDJPY | 37118 | 1828 | 745 |
+
+Incroci nel 2018–2022. Uso economico sospeso fino a chiarimento del feed, copertura e costi MT5. EURUSD HistData 2023 ordinato per timestamp univoco EST +5 ore verso UTC, intervalli >1 e <48 ore da lun–gio a lun–ven tra minuti 59 e 00. FXCM presente in 607/635 ore mancanti, 536/559 intervalli interamente coperti, inclusi entrambi quelli di tre ore. Confronto di timestamp, nessuna fusione o ricostruzione M1.
+
+[HistData](https://www.histdata.com/f-a-q/) XAUUSD, SPXUSD, NSXUSD, GRXEUR e WTIUSD non acquisiti. Accesso al sito negato dal browser, nessun aggiramento. Equivalenza con CFD del broker non dimostrata. Nessun conto, acquisto, backtest, pubblicazione o modifica all'EA.
