@@ -698,3 +698,10 @@ Il calendario esistente usa domenica 17:00–venerdì 17:00 `America/New_York` c
 - **Esito sviluppo:** il runner congelato ha usato 1.461 barre 2018–2021 e 40 trade in ciascuno scenario. Base: rendimento netto `+341,70%`, profit factor `2,201`, max drawdown `23,61%`, costi `2.482,53 USDT`; stress: `+294,90%`, profit factor `2,078`, max drawdown `24,03%`, costi `4.623,87 USDT`. Buy-and-hold: `+236,02%` base e `+235,08%` stress. La contabilità passa e tutti i gate di sviluppo passano.
 - **Selezione congelata:** `EXP-016/VOL_EXPANSION_ER5` ammessa alla sola validazione 2022–2023. Nessun test 2024–2025 o paper trading è aperto da questo risultato.
 - **Artefatto locale:** `data/binance/spot/monthly/klines/BTCUSDT/1d/EXP-016-development.json`, 99.722 byte, SHA-256 `b43c5261cf4e6a9b314d0808069fabc637164a303a93203a63f11d7a8b4d0982`; escluso da Git tramite `data/`.
+
+#### EXP-016 — esito validazione fuori campione
+
+- **Finestra e dati:** 730 barre 2022–2023, con 1.461 barre di sviluppo usate soltanto come warm-up causale; capitale nuovo 10.000 USDT per scenario.
+- **Esito:** base: rendimento netto `+5,77%`, profit factor `1,117`, max drawdown `39,76%`, costi `463,62 USDT`, 20 trade; stress: `+0,01%`, profit factor `1,0002`, max drawdown `41,01%`, costi `901,18 USDT`, 20 trade. Buy-and-hold: `−8,77%` base e `−9,02%` stress. La contabilità passa e i gate economici di rendimento, PF e drawdown passano, ma fallisce il gate di almeno 30 trade.
+- **Classificazione:** `INCONCLUSIVE`; non è evidenza sufficiente di un vantaggio riproducibile, non viene aperto il test 2024–2025 e non viene avviato paper trading.
+- **Artefatto locale:** `data/binance/spot/monthly/klines/BTCUSDT/1d/EXP-016-validation.json`, 55.416 byte, SHA-256 `045df9073c0f04a59d2a29529df5e7593e5a2041145124bdcd2c576aba831e11`; escluso da Git tramite `data/`.
