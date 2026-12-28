@@ -850,7 +850,7 @@ Controlli 08/07 e 16/12. OHLC Bid ricostruiti per ora uguali alle 48 H1 native e
 
 Modifiche minime in backtest.py. [Politica IC Markets EU](https://cdn.icmarkets.eu/uploads/EU-Costs-Charges-Policy.pdf) consente zero su Raw. Ammesso solo con parametro esplicito nei controlli, default restrittivo, tipo tariffario da confermare indipendentemente. Iniziale rifiuto per residui binari: ForexTick.from_mt5 accetta al massimo una unità di precisione floating point rispetto alle cifre del simbolo. Restano esclusi incroci, istanti ambigui e lacune irrisolte. 89 test unittest superati. Feed completo non ammesso a validazione economica fino a verifica orologio, continuità, costi e politica per ms coincidenti. Test 2024–2025 chiuso. Nessun push o trading.
 
-### TRL-022 — EXP-023, Codex, 2026-12-28, da 637b77b, IN TEST
+### TRL-022 — EXP-023, Codex, 2026-12-28, da 637b77b, CONCLUSA — SCARTATA
 
 Protocollo prima dei risultati. Un tentativo esplorativo su EURUSD demo TRL-021, digest complessivo riconfermato. Sviluppo aprile–settembre 2026, validazione solo se ammessa ottobre–24 dicembre, 10000 USD iniziali per fase. Il 2024–2025 resta chiuso e non è un futuro test cronologico per questa idea. Etichette nominali server MT5, esclusivamente intervalli intragiornalieri senza conversione UTC o eventi esterni. Intera serie già ispezionata per qualità e spread. Finestra 14–15 scelta dopo verifica lacune, limite di selezione anche in validazione. Non affermare indipendenza piena.
 
