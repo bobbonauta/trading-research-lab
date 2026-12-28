@@ -1046,3 +1046,72 @@ Ultime 24 M5 contigue nello stesso giorno. Ultimo corpo assoluto almeno due volt
 ### TRL-033 — EXP-038, CONCLUSA, SCARTATA
 
 Backtest a tick diagnostico, protocollo a2f141e. Sviluppo 486 operazioni, netto penalizzato -1593,00 USD. Controllo 465 operazioni, 55 incerte, 12 ingressi senza tick, 186 perdite oltre rischio pianificato incluse imputazioni, netto penalizzato -1829,92 USD, PF 0,210, DD chiuso 18,33%. Stress 317 operazioni, -1049,30 USD con più esclusioni per spread. Anche la finestra breve fallisce la copertura. Campione comune riusato, nessuna validazione indipendente. STOP per copertura insufficiente e ipotesi respinte. 115 test tecnici superati. Conservata solo la sintesi locale data/trl030.json oltre alla cache MT5.
+
+## TRL-034 — Ordine operativo P0 — GRU multistrumento
+
+**28 dicembre 2026 · APERTO · DA ESEGUIRE IN LOCALE · EXP-039 riservato.** Base verificata su main al commit 55abd12, TRL-033 / EXP-038 concluso. Il presente commit registra il mandato. Nessun risultato di EXP-039 è ancora attestato.
+
+**GO ESECUTIVO PER CODEX LOCALE. Un solo ciclo di diagnosi, intervento e collaudo integrato. Nessuna strategia alternativa, nessun microtest, nessun ordine successivo automatico.**
+
+Obiettivo unico: spiegare quantitativamente perché EXP-030 ha prodotto zero ingressi, correggere le cause tecniche dimostrate e completare l'addestramento progressivo della stessa GRU condivisa su tutto il catalogo utilizzabile di IC Markets. Verificare se il modello apprende e se le sue decisioni producono vantaggio netto dopo i costi. Zero operazioni resta un esito possibile. Non forzare ingressi, non ridurre i criteri economici per ottenere più trade.
+
+### Fase 1 — Diagnosi sul sistema reale
+
+Leggere integralmente le direttive permanenti, questo registro e lo stato effettivo di bobbonauta/trading-research-lab, main, ambiente previsto `E:\EA Tester`, terminale dedicato MT5-TRL, solo ICMarketsEU-Demo. Verificare HEAD, modifiche locali, ordini, dati, hash, checkpoint, configurazioni, log e risorse disponibili. Preservare il lavoro locale, EXP-030 e tutte le evidenze precedenti. Nessun reset distruttivo.
+
+Riutilizzare direttamente trl027.py, trl027_data.py, trl027_eval.py, trl027_audit.py, trl027_report.py, backtest.py, lab.py, TRL_Observer.mq5 ed EXPERIMENTS.md. Recuperare le correzioni applicabili di TRL-028–033 su calendario, chiusure, lacune, acquisizione incrementale, tick, esecuzione e contabilità. Nessun motore, archivio, database, registro o ramo parallelo.
+
+Ricostruire il percorso originale di EXP-030 prima di modificarlo, usando le prove locali e, se necessario, il replay diagnostico congelato del 16–30 settembre 2026. Non riusare quel periodo come nuova validazione. Se manca un artefatto indicare quale, distinguere riproduzione esatta da ricostruzione e proseguire con le parti verificabili.
+
+Produrre una tabella prima/dopo, globale e per simbolo, con denominatori, conteggi e percentuali per ogni passaggio:
+
+- Osservazioni, finestre valide, campioni, inferenze, distribuzione delle probabilità e LONG/SHORT/FLAT grezzi.
+- Calibrazione assente, discordanza di classe, limite inferiore assente o non positivo, rendimento previsto insufficiente, conferma M1 contraria o mancante, discontinuità temporali.
+- Spread, margine, quantità minima, esposizione, posizione già aperta, correlazione, rischio, tick mancanti, esecuzioni incerte, ingressi e operazioni chiuse.
+- Separare il primo motivo di esclusione dalle condizioni concomitanti osservabili. Riconciliare i totali senza doppi conteggi. Separare per scenario e gestione dello stop.
+
+In trl027_eval.py tracciare individualmente `not direction`, `cp is None`, `np.argmax(cp) != side[i]`, `lower is None`, `lower <= 0`, `pred[i, 3 if direction == 1 else 4] <= 0`. Distinguere il FLAT originario da quello imposto dai filtri. Misurare numerosità e giorni distinti per classe e fascia di probabilità, fasce vuote, distribuzione dei limiti inferiori e segnali sopravvissuti. Verificare allineamento degli indici, segno delle uscite, etichette, squilibrio fra classi, probabilità indistinguibili, normalizzazione, unità di misura, costi duplicati, dimensionamento nullo, continuità e sessioni. Non eliminare indiscriminatamente filtri. Separare bug, scarsità di dati, apprendimento insufficiente e assenza di vantaggio.
+
+### Fase 2 — Intervento completo e addestramento effettivo
+
+Prima della valutazione economica registrare sotto EXP-039 la specifica congelata: ipotesi, versione, strumenti, dati e periodi, costi, caratteristiche, etichette, orizzonti, calibrazione, regole decisionali, benchmark esistente, rischio, metriche, esclusioni, criteri di successo e arresto. Mantenere separati sviluppo, monitoraggio interno, calibrazione, validazione cronologica e test finale. Evitare sovrapposizioni delle etichette, informazioni future e selezione retrospettiva. Preservare le finestre riservate, comprese quelle prospettiche di EXP-030. Non attendere il 2027 per completare il lavoro storico. Se manca un periodo indipendente, dichiarare la validazione pendente. Nessun test finale automatico. Non ripetere una finestra di 15 giorni con requisito di 30 giorni attivi.
+
+**Catalogo e storico.** Censire dinamicamente tutti i simboli della demo, inclusi quelli fuori Market Watch e tutte le categorie offerte. Nessun limite a 31 simboli, cinque mercati o sola valuta di profitto USD. Esaminare reason() in trl027_data.py. Implementare dove verificabili conversioni storiche, griglie, margini, commissioni, swap, scadenze, rollover, rettifiche azionarie e specifiche mancanti. Distinguere:
+
+- A — addestramento e simulazione economica completa.
+- B — solo apprendimento predittivo sulle caratteristiche ed etichette verificabili, mascherando obiettivi economici non disponibili.
+- C — escluso con causa documentata.
+
+Riconciliare A+B+C con l'intero catalogo e indicare campioni effettivamente elaborati per simbolo. Nessuna esclusione opportunistica o arbitraria per carico. Non inventare tariffe, prezzi, conversioni o esecuzioni. Non usare dati di B per risultati finanziari non verificabili.
+
+Rimuovere il vincolo fisso al 2026 dal nuovo training. Utilizzare la massima profondità gratuita scientificamente utilizzabile, prima dalla cache MT5 e dagli archivi esistenti, poi per incrementi e blocchi ripristinabili. Controllare spazio e integrità. Nessuna duplicazione o interpolazione. Adattare causalmente TRL-029 alle sessioni regolari distinguendo festività, assenza di variazioni, interruzioni e dati mancanti. Documentare i limiti dei calendari storici. Isolare i periodi compromessi senza eliminare selettivamente perdite.
+
+**Multitimeframe.** Conservare MN1, W1, D1, H8, H4, H1, M30, M15, M5, M1 e tick per l'esecuzione simulata. Misurare copertura e maschere per ogni timeframe. Usare solo dati conoscibili al momento della decisione e barre completate. Valutare a ogni chiusura M5 durante tutte le sessioni negoziabili. Nessun vincolo 18–19, singolo ingresso giornaliero, fascia arbitraria o quota di trade.
+
+**GRU esistente.** Eliminare il limite fisso di due epoche in train(). Conservare una sola GRU condivisa a 32 unità, AdamW, learning rate iniziale 0,001. Ciclo iniziale fino a 100 epoche, early stopping dopo 10 epoche senza miglioramento significativo. Fissare prima del training metrica e miglioramento minimo su una porzione cronologica interna allo sviluppo. Conservare checkpoint migliore e più recente. Se il limite viene raggiunto senza convergenza, dichiararlo. Non confondere il completamento delle due epoche originali con la convergenza. Non riutilizzare stati incompatibili con schema, normalizzazione o partizioni aggiornate.
+
+Usare realmente CUDA locale sulla RTX 4070 Super 12 GB, batch compatibile con VRAM, precisione mista se compatibile, CPU Ryzen 7 5700X3D e RAM 64 GB senza saturazione permanente. Rilevare GPU, CUDA, PyTorch, memoria e picchi, tempi per epoca e totali, campioni/secondo, avanzamento, parametri addestrabili, batch e campioni unici.
+
+Registrare curve di loss training e controllo interno, accuratezza bilanciata, precisione, recall e F1 per classe, matrice di confusione, probabilità, Brier score o equivalente, errori economici, norme dei gradienti e segnali di overfitting o underfitting.
+
+**Apprendimento progressivo.** A ogni apertura del laboratorio recuperare l'ultimo checkpoint valido, verificare compatibilità, acquisire le differenze per simbolo, riprendere dal batch interrotto oppure aggiornare con nuovi esempi a esito maturato. Non riaddestrare da zero a ogni avvio. Evitare aggiornamenti ripetuti senza dati nuovi e il riuso incontrollato degli stessi esempi. Integrare una quota controllata di storia rappresentativa dall'archivio canonico per limitare la dimenticanza. Gestire l'arrivo tardivo di dati senza contaminare le prove congelate.
+
+Checkpoint atomici al massimo ogni cinque minuti di training, a fine epoca e all'interruzione controllata. Conservare pesi, ottimizzatore, scheduler e precisione mista se presenti, epoca, batch, ordine campioni, generatori casuali, normalizzazione, metriche, cursori per simbolo, versione delle caratteristiche, identità dei dati e stato early stopping. Distinguere stato corrente, migliore candidato e versione congelata della stessa rete. Nessuna sostituzione automatica del modello in valutazione. Nessun servizio permanente o modifica all'avvio Windows.
+
+Registrare anche le astensioni, con simbolo, orario, versione, probabilità, rendimento previsto, direzione, decisione e motivo. Alla maturazione associare movimento osservato, escursioni favorevoli e avverse ed errore. Includere opportunità mancate, perdite evitate e movimenti insufficienti dopo i costi. Distinguere esiti teorici da esecuzioni simulabili. Nessun feedback da dati riservati.
+
+**Simulazione e monitoraggio.** Conservare LONG, SHORT, FLAT, HOLD, EXIT, stop e trailing esistenti. Portafoglio simulato condiviso da 10.000 USD, rischio pianificato 0,10% per operazione e 0,50% aggregato, massimo cinque posizioni e una per simbolo. Rischio esterno alla rete, nessuna martingala o mediazione delle perdite. Mantenere costi realistici, stress, vincoli e contabilità. Nessuna nuova strategia, modalità di uscita o ricerca alternativa. Solo benchmark esistente per confronto a condizioni equivalenti.
+
+Aggiornare TRL_Observer.mq5 usando il percorso locale esistente o la minima estensione. Mostrare stato e versione, epoca, campioni, simboli, aggiornamento, probabilità LONG/SHORT/FLAT, decisione, astensione e stato validazione. Distinguere dati storici, correnti, scaduti e indisponibili. Nessun valore fittizio, nessuna funzione di invio ordini.
+
+### Fase 3 — Unico collaudo integrato, rapporto e STOP
+
+Percorso completo: acquisizione → preparazione → addestramento → checkpoint → ripristino → aggiornamento incrementale cronologico con dati successivi ammessi → inferenza → simulazione → diagnostica → rapporto. Documentare continuità di epoca, batch e cursori, esempi nuovi e assenza di duplicazioni indebite. Usare la suite tecnica esistente nella verifica conclusiva. Niente microtest, prototipi, script ridondanti, strategie alternative o interruzioni per conferme già coperte. Correggere gli errori sul percorso principale e riprendere dal punto valido. Non modificare retroattivamente il protocollo per ottenere ingressi.
+
+Consegnare un solo rapporto nel registro con commit, file, prove riproducibili, cause dimostrate o limiti della ricostruzione, esclusioni prima/dopo, censimento A/B/C, profondità e campioni per simbolo, epoche, curve e metriche, GPU e tempi, evidenza di ripristino e aggiornamento, inferenze e operazioni, P&L, PF, drawdown, costi, stress, benchmark e risultati per categoria e simbolo. Documentare le metriche non definibili. Pubblicare sintesi aggregate sufficienti alla revisione, mantenendo locali i dati riservati.
+
+Distinguere gli esiti di funzionamento tecnico, addestramento, apprendimento incrementale, capacità predittiva, validità economica e idoneità futura al paper trading. RISOLTO tecnico solo con prove del percorso richiesto. Indicare PARZIALE o BLOCCATO per requisiti mancanti, NON VERIFICATO per evidenze insufficienti e SCARTATA per ipotesi respinta. Nessuna promozione automatica. Un esito economico negativo non autorizza nuove strategie.
+
+**Perimetro autorizzato per Codex locale.** Modifiche al solo Trading Research Lab, uso CPU/GPU locale, dipendenze gratuite necessarie nell'ambiente del progetto, acquisizione gratuita dalla demo in sola lettura, addestramento effettivo, simulazioni storiche, osservatore diagnostico, documentazione, commit e push su main di codice e sintesi pubblicabili. Vietati modifiche a Bradipo o VPS, trading reale, ordini demo, paper trading, attivazione Algo Trading, spese, GPU remote, pubblicazione di credenziali, dati proprietari, pesi o checkpoint, eliminazione delle evidenze e spegnimento, sospensione o riavvio del PC.
+
+**STOP dopo il rapporto. Lasciare il PC acceso. Non avviare TRL-035.**
