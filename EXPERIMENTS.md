@@ -1032,3 +1032,7 @@ Backtest a tick diagnostico, protocollo 0b6dff2. Sviluppo 241 operazioni, 75 inc
 ### TRL-031 — EXP-036, CONCLUSA, SCARTATA
 
 EXP-036, inversione su eccesso laterale. Stessi tick e protocollo 0b6dff2. Sviluppo 84 trade, 42 incerti, netto penalizzato -522,70 USD. Controllo 83 trade di cui 44 incerti, netto penalizzato -389,65 USD, PF 0,249 e DD chiuso 3,90%. Stress controllo -407,39 USD. Tutte le energie negative in controllo. Nessuna promozione.
+
+### TRL-032 — EXP-037, CONCLUSA, SCARTATA
+
+Rottura direzionale su stessi tick. Sviluppo 81 operazioni, 41 incerte, netto penalizzato -473,83 USD. Controllo 84 trade, 37 incerti, netto penalizzato -409,18 USD, PF 0,209, DD chiuso 4,09%. Stress -418,16 USD. Tutte le ipotesi respinte. 114 test tecnici superati. Impronta tick comune 7636369fde6bc72766001493d6307e8fb10a47cc0e54e685ba091289de41aae9. Gli intervalli oltre 60 secondi non provano da soli un guasto del feed.
