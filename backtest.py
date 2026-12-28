@@ -10,7 +10,7 @@ import zipfile
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_FLOOR
-from math import fsum, isfinite
+from math import fsum, isfinite, ulp
 from statistics import fmean, median
 from pathlib import Path
 from typing import Callable, Literal, Sequence
@@ -615,6 +615,20 @@ class ForexTick:
     ask: float
     continuous: bool
 
+    @classmethod
+    def from_mt5(cls, at: datetime, bid: float, ask: float, *, digits: int, continuous: bool):
+        """Normalize only one binary rounding unit at the broker's precision."""
+        def exact(value):
+            value = float(value)
+            rounded = round(value, digits)
+            if not isfinite(value) or abs(rounded - value) > ulp(value):
+                raise ValueError("MT5 quote exceeds declared precision")
+            return rounded
+
+        if not isinstance(digits, int) or not 0 <= digits <= 8:
+            raise ValueError("invalid MT5 digits")
+        return cls(at, exact(bid), exact(ask), continuous)
+
 
 def execute_eurusd_ticks(
     ticks: Sequence[ForexTick], *, signal_close: datetime, exit_close: datetime,
@@ -622,6 +636,7 @@ def execute_eurusd_ticks(
     rules: QuantityConstraints, tick_size: float, min_stop_ticks: int,
     max_gap: timedelta, equity_usd: float, leverage: float,
     rollovers: Sequence[tuple[datetime, float, float]],
+    zero_spread_confirmed: bool = False,
 ) -> Trade:
     """Price one isolated H1 instruction in a verified continuous UTC session.
 
@@ -674,7 +689,9 @@ def execute_eurusd_ticks(
         if elapsed < timedelta(0) or elapsed > max_gap or (entry and not elapsed):
             raise ValueError("unordered ticks or unresolved gap")
         previous = tick.at
-        if not 0 < tick.bid < tick.ask or not isfinite(tick.ask) or any(
+        if tick.bid == tick.ask and zero_spread_confirmed is not True:
+            raise ValueError("unconfirmed zero spread")
+        if not 0 < tick.bid <= tick.ask or not isfinite(tick.ask) or any(
             Decimal(str(x)) % step for x in (tick.bid, tick.ask)
         ):
             raise ValueError("invalid Bid/Ask")

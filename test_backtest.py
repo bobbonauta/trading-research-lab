@@ -123,6 +123,22 @@ class EurusdTickTests(unittest.TestCase):
                     max_gap=timedelta(minutes=30), equity_usd=10000, leverage=10, rollovers=())
         return execute_eurusd_ticks(quotes, **(args | changes))
 
+    def test_mt5_binary_precision_only(self):
+        tick = ForexTick.from_mt5(self.t, 1.1000000000000003, 1.10001, digits=5, continuous=True)
+        self.assertEqual(tick.bid, 1.1)
+        with self.assertRaisesRegex(ValueError, "precision"):
+            ForexTick.from_mt5(self.t, 1.100001, 1.10001, digits=5, continuous=True)
+
+    def test_confirmed_zero_spread_never_allows_crossed_quotes(self):
+        first = self.quote(0, 1.1, 1.1)
+        stop = self.quote(1, 1.098, 1.098)
+        with self.assertRaisesRegex(ValueError, "unconfirmed"):
+            self.execute([first, stop])
+        trade = self.execute([first, stop], zero_spread_confirmed=True)
+        self.assertAlmostEqual(trade.net_pnl, -21.3)
+        with self.assertRaisesRegex(ValueError, "invalid Bid/Ask"):
+            self.execute([first, self.quote(1, 1.098, 1.097)], zero_spread_confirmed=True)
+
     def test_long_spread_once_and_rollover_boundary(self):
         quotes = [self.quote(0, 1.1, 1.1002), self.quote(30, 1.101, 1.1015),
                   self.quote(60, 1.102, 1.1024)]
