@@ -5,6 +5,22 @@ from trl027_report import gate
 
 
 class ResearchTests(unittest.TestCase):
+    def test_calendar_preflight(self):
+        from trl027_audit import preflight, DAY, CONTROL, VALIDATION, RESERVED
+        days=CONTROL+np.arange(90)*DAY
+        with self.assertRaises(ValueError):
+            preflight(CONTROL,CONTROL+15*DAY,days)
+        with self.assertRaises(ValueError):
+            preflight(CONTROL,VALIDATION,np.repeat(days[:29],100))
+        self.assertEqual(preflight(CONTROL,VALIDATION,days),90)
+        self.assertGreater(RESERVED,VALIDATION)
+
+    def test_schedule_is_not_historical_proof(self):
+        from trl027_audit import gaps
+        self.assertEqual(gaps(np.array([0,900]),[]),{"unknown":2})
+        self.assertEqual(gaps(np.array([0,900]),[(4,300,600)]),
+                         {"outside_current_hours":1,"unresolved_inside":1})
+
     def test_flat_and_insufficient_never_call_broker(self):
         e = (0, 1, .01, 1., True, .001, None, .001, 12)
         events = {MID: {"A": e}, MID+300: {"A": (*e[:4], False, *e[5:])}}
