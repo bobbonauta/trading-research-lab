@@ -65,7 +65,7 @@ def align(r,tf,t,point):
     return out.astype(np.float32)
 
 
-def features(n,v,r,cross):
+def features(n,v,r,cross,*,sources=None,origin=START):
     t=r["time"]+300
     p=v["trade_tick_size"]
     o,h,l,c=(r[k] for k in ("open","high","low","close"))
@@ -79,7 +79,7 @@ def features(n,v,r,cross):
     slip=np.maximum(1,np.ceil(r["spread"]/2))*p
     conv=c if v["usd_base"] else 1
     cost=spr+2*slip+2*v["commission"]*conv/v["trade_contract_size"]
-    mu=cross[(t-START)//300]
+    mu=cross[(t-origin)//300]
     var=lambda x:np.maximum(rolling(x*x,36)-rolling(x,36)**2,0)
     corr=(rolling(mu*ret,36)-rolling(mu,36)*rolling(ret,36))/np.sqrt(var(mu)*var(ret)+1e-24)
     cont=t-lag(t,11)==11*300
@@ -90,7 +90,8 @@ def features(n,v,r,cross):
           np.full(len(t),v["margin_ratio"]),cont]
     parts=[np.column_stack(vals).astype(np.float32)]
     for tf in TF:
-        src=r if tf=="M5" else load(n,v,tf) if tf in v["bars"] else None
+        src=r if tf=="M5" else (sources.get(tf) if sources is not None else
+                                load(n,v,tf) if tf in v["bars"] else None)
         parts.append(align(src,tf,t,p))
     x=np.concatenate(parts,1)
     y=np.zeros((len(t),2,5),np.float32)
@@ -118,132 +119,6 @@ class Shared(nn.Module):
         return self.head(self.gru(x)[1][-1]).reshape(-1,2,7)
 
 
-def prepare(catalog):
-    bars={n:load(n,v,"M5") for n,v in catalog.items() if not v["reason"]}
-    total=np.zeros((DEC-START)//300+2)
-    counts=np.zeros_like(total)
-    for r in bars.values():
-        idx=(r["time"]+300-START)//300
-        ret=np.log(r["close"]/lag(r["close"]))
-        ok=r["time"]-lag(r["time"])==300
-        np.add.at(total,idx[ok],ret[ok])
-        np.add.at(counts,idx[ok],1)
-    arrays=[]; labels=[];indices=[];dates=[];data={};offset=0
-    for n,r in bars.items():
-        x,y,mask,vol,cost=features(n,catalog[n],r,total/np.maximum(counts,1))
-        if not mask.any():
-            continue
-        ii=np.flatnonzero(mask)
-        indices.append(ii+offset)
-        dates.append(r["time"][ii])
-        arrays.append(x);labels.append(y)
-        data[n]=(r,offset,vol,cost)
-        offset+=len(r)
-    ids=np.concatenate(indices)[np.argsort(np.concatenate(dates),kind="stable")]
-    return data,np.concatenate(arrays),np.concatenate(labels),ids
-
-
-def train(x,y,ids,ident):
-    random.seed(27);np.random.seed(27);torch.manual_seed(27)
-    if not torch.cuda.is_available():
-        raise RuntimeError("CUDA missing")
-    net=Shared(x.shape[1]).cuda()
-    opt=torch.optim.AdamW(net.parameters(),lr=.001)
-    batch=1024 if torch.cuda.mem_get_info()[0]>4*2**30 else 256
-    result=dict(version=ident,parameters=sum(p.numel() for p in net.parameters()),samples=len(ids),
-                gpu=torch.cuda.get_device_name(),seconds=0.,epoch=0,batch=0,batch_size=batch,step=0)
-    files=[ROOT/(ident+"-"+str(i)+".pt") for i in range(2)]
-    def restore():
-        for path in sorted((p for p in files if p.exists()),key=lambda p:p.stat().st_mtime_ns,reverse=True):
-            try:
-                raw=path.read_bytes()
-                if hashlib.sha256(raw).hexdigest()!=path.with_suffix(".sha256").read_text():
-                    continue
-                d=torch.load(io.BytesIO(raw),weights_only=False,map_location="cpu")
-                if d["info"]["version"]!=ident:
-                    continue
-                net.load_state_dict(d["net"]);opt.load_state_dict(d["opt"])
-                torch.set_rng_state(d["cpu"]);torch.cuda.set_rng_state(d["cuda"])
-                np.random.set_state(d["np"]);random.setstate(d["py"])
-                result.update(d["info"])
-                return d["mu"],d["std"]
-            except (OSError,ValueError,RuntimeError,KeyError):
-                continue
-    norm=restore()
-    if norm is None:
-        sums=np.zeros(x.shape[1]);sq=sums.copy()
-        for start in range(0,len(ids),32768):
-            a=x[ids[start:start+32768]].astype(float)
-            sums+=a.sum(0);sq+=(a*a).sum(0)
-        mu=sums/len(ids);std=np.maximum(sq/len(ids)-mu**2,1e-12)**.5
-    else:
-        mu,std=norm
-    for start in range(0,len(x),32768):
-        block=x[start:start+32768]
-        block[:]=np.clip((block-mu)/std,-8,8)
-    batch=result["batch_size"]
-    def checkpoint():
-        torch.cuda.synchronize()
-        result.update(vram=torch.cuda.max_memory_allocated(),rss=psutil.Process().memory_info().rss)
-        path=files[result["step"]%2]
-        stream=io.BytesIO()
-        torch.save(dict(info=result,net=net.state_dict(),opt=opt.state_dict(),mu=mu,std=std,
-             cpu=torch.get_rng_state(),cuda=torch.cuda.get_rng_state(),np=np.random.get_state(),
-             py=random.getstate()),stream)
-        raw=stream.getvalue()
-        save(path,raw);save(path.with_suffix(".sha256"),hashlib.sha256(raw).hexdigest().encode())
-        dump(ROOT/"progress.json",result)
-        print(result,flush=True)
-    offsets=np.arange(1-SEQ,1)
-    last=time.monotonic()
-    epoch0=result["epoch"]
-    for epoch in range(epoch0,2):
-        for i in range(result["batch"],len(ids),batch):
-            j=ids[i:i+batch]
-            pred=net(torch.from_numpy(x[j[:,None]+offsets]).cuda())
-            target=torch.from_numpy(y[j]).cuda()
-            loss=nn.functional.cross_entropy(pred[:,:,:3].reshape(-1,3),target[:,:,0].long().flatten())
-            loss+=nn.functional.smooth_l1_loss(pred[:,:,3:],target[:,:,1:])
-            opt.zero_grad();loss.backward();nn.utils.clip_grad_norm_(net.parameters(),1.);opt.step()
-            result.update(batch=i+len(j),step=result["step"]+1)
-            if time.monotonic()-last>180 or HALT or (ROOT/"pause").exists() or result["step"]==100:
-                result["seconds"]+=time.monotonic()-last;checkpoint();last=time.monotonic()
-                if HALT or (ROOT/"pause").exists():
-                    raise SystemExit("checkpoint paused")
-        result.update(epoch=epoch+1,batch=0,seconds=result["seconds"]+time.monotonic()-last)
-        checkpoint();last=time.monotonic()
-    net.eval()
-    probe=torch.from_numpy(x[ids[:32,None]+offsets]).cuda()
-    with torch.no_grad():
-        before=net(probe)
-        if restore() is None or not torch.equal(before,net(probe)):
-            raise RuntimeError("checkpoint mismatch")
-    result["restored"]=True
-    dump(ROOT/"progress.json",result)
-    return net
-
-
-def main():
-    signal.signal(signal.SIGINT,pause)
-    cat=json.loads((ROOT/"catalog.json").read_bytes())
-    version=hashlib.sha256(Path(__file__).read_bytes()+json.dumps({n:v["bars"] for n,v in cat.items() if not v["reason"]},sort_keys=True).encode()).hexdigest()[:16]
-    data,x,y,ids=prepare(cat)
-    print("prepared",len(data),x.shape,len(ids),flush=True)
-    net=train(x,y,ids,version)
-    with torch.no_grad():
-        for n,(r,offset,vol,cost) in data.items():
-            idx=np.flatnonzero((r["time"]+300>=SEP)&(r["time"]+300<OCT)&(np.arange(len(r))>=SEQ-1))
-            if not len(idx):
-                continue
-            pred=np.concatenate([net(torch.from_numpy(x[offset+j[:,None]+np.arange(1-SEQ,1)]).cuda()).cpu().numpy()
-                                 for j in np.array_split(idx,(len(idx)+1023)//1024)])
-            buf=io.BytesIO()
-            np.savez(buf,idx=idx,pred=pred,y=y[offset+idx],vol=vol[idx],cost=cost[idx])
-            save(ROOT/(version+"-"+n+".npz"),buf.getvalue())
-    if "--fit-only" not in sys.argv:
-        from trl027_eval import evaluate
-        evaluate()
-
-
 if __name__=="__main__":
-    main()
+    from lab import resume
+    resume()

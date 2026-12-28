@@ -1,6 +1,6 @@
-// TRL-027 diagnostic reader. No execution functions.
+// TRL-034 diagnostic reader. No execution functions.
 #property strict
-#property version "2.00"
+#property version "3.00"
 int lastState=-1;
 datetime lastBar=0;
 string statusText="";
@@ -37,24 +37,24 @@ void Refresh()
 {
    if(!Dedicated() || !TerminalInfoInteger(TERMINAL_CONNECTED))
    {
-      Comment("TRL-027 | Demo non connessa");
+      Comment("TRL-034 | Demo non connessa");
       return;
    }
    int state=(int)TerminalInfoInteger(TERMINAL_TRADE_ALLOWED);
    if(lastState!=state)
    {
-      Print("TRL027 OBSERVER ACTIVE ",_Symbol," ",EnumToString(_Period)," algo=",state," orders=disabled");
+      Print("TRL034 OBSERVER ACTIVE ",_Symbol," ",EnumToString(_Period)," algo=",state," orders=disabled");
       lastState=state;
    }
-   statusText="Nessuna previsione disponibile";
-   int f=FileOpen("TRL027_"+_Symbol+".txt",FILE_READ|FILE_TXT|FILE_ANSI|FILE_SHARE_READ);
+   statusText="INDISPONIBILE | nessun dato corrente o storico";
+   int f=FileOpen("TRL034_"+_Symbol+".txt",FILE_READ|FILE_TXT|FILE_ANSI|FILE_SHARE_READ);
    if(f!=INVALID_HANDLE)
    {
       statusText="";
       for(int i=0;i<8 && !FileIsEnding(f);i++) statusText+=FileReadString(f)+"\n";
       FileClose(f);
    }
-   Comment("TRL-027 | DEMO | SOLO DIAGNOSTICA | ORDINI DISABILITATI\n",
+   Comment("TRL-034 | DEMO | SOLO DIAGNOSTICA | ORDINI DISABILITATI\n",
            _Symbol," | Algo globale ",state ? "ON" : "OFF"," | ",TimeToString(TimeLocal(),TIME_SECONDS),
            "\n",statusText);
 }
@@ -78,5 +78,5 @@ void OnDeinit(const int reason)
 {
    EventKillTimer();
    Comment("");
-   Print("TRL027 OBSERVER STOP ",reason);
+   Print("TRL034 OBSERVER STOP ",reason);
 }

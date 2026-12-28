@@ -33,11 +33,12 @@ def read_inputs(version,cat):
             yield n,v,r,ii,t,pred,prob,side,key,a["y"][:,1],a["cost"],a["vol"]
 
 
-def calibrate(inputs):
+def calibrate(inputs,cut=MID,validity=None,days=None):
     bins=defaultdict(list)
     for n,v,r,ii,t,pred,prob,side,key,y,cost,vol in inputs:
         nxt=np.minimum(ii+12,len(r)-1)
-        good=(t+3600<MID)&(r["time"][nxt]+300==t+3600)&(t-r["time"][ii-11]==3600)
+        good=(t+3600<cut)&(r["time"][nxt]+300==t+3600)
+        good &= (t-r["time"][ii-11]==3600) if validity is None else validity[n][ii]
         for i in np.flatnonzero(good):
             bins[int(key[i])].append((int(t[i]//86400),*y[i,:3]))
     table={}
@@ -48,31 +49,43 @@ def calibrate(inputs):
         vals=np.array([a[a[:,0]==day,col].mean() for day in np.unique(a[:,0])])
         lower=float(vals.mean()-1.96*vals.std(ddof=1)/math.sqrt(len(vals))) if len(vals)>1 else None
         table[k]=[freq.tolist(),lower,len(rows)]
+        if days is not None:
+            days[k]=len(vals)
     return table
 
 
-def decisions(inputs,table):
+def decisions(inputs,table,start=MID,stop=OCT,validity=None,minutes=None,trace=None):
     events=defaultdict(dict)
     calibration=defaultdict(list)
     for n,v,r,ii,t,pred,prob,side,key,y,cost,vol in inputs:
-        m1=np.load(ROOT/(n+"-M1.npy"),mmap_mode="r") if "M1" in v["bars"] else None
+        m1=minutes.get(n) if minutes is not None else (np.load(ROOT/(n+"-M1.npy"),mmap_mode="r") if "M1" in v["bars"] else None)
         one=np.searchsorted(m1["time"],t-60) if m1 is not None else None
-        for i in np.flatnonzero(t>=MID):
+        for i in np.flatnonzero((t>=start)&(t<stop)):
             j=ii[i]; ts=int(t[i])
-            ok=ts-r["time"][j-11]==3600
+            ok=ts-r["time"][j-11]==3600 if validity is None else validity[n][j]
             cp,lower,_=table.get(int(key[i]),(None,None,0))
             direction=int(side[i])-1
-            if (not direction or cp is None or np.argmax(cp)!=side[i] or lower is None or lower<=0
-                    or pred[i,3 if direction==1 else 4]<=0):
+            raw=direction
+            flags=dict(gap=not ok,neutral=not direction,uncalibrated=cp is None,
+                       disagreement=cp is not None and np.argmax(cp)!=side[i],
+                       no_lower=lower is None,nonpositive=lower is not None and lower<=0,
+                       low_return=bool(direction) and pred[i,3 if direction==1 else 4]<=0)
+            if any(flags.values()):
                 direction=0
             delta=r["close"][j]-r["open"][j-11]
             baseline=int(np.sign(delta)) if abs(delta)>cost[i] else 0
-            if one is not None and one[i]<len(m1) and m1["time"][one[i]]==ts-60:
+            present=one is not None and one[i]<len(m1) and m1["time"][one[i]]==ts-60
+            flags["m1_missing"]=not present
+            flags["m1_opposite"]=False
+            if present:
                 row=m1[one[i]]
                 move=row["close"]-row["open"]
+                flags["m1_opposite"]=raw*move<0
                 if direction*move<0: direction=0
                 if baseline*move<0: baseline=0
-            if cp is not None and ok and ts+3600<OCT and r["time"][j+12]+300==ts+3600:
+            if trace is not None:
+                trace(n,i,flags,raw,direction,cp)
+            if cp is not None and ok and ts+3600<stop and j+12<len(r) and r["time"][j+12]+300==ts+3600:
                 truth=np.eye(3)[int(y[i,0])]
                 calibration[n].append([float(np.sum((prob[i]-truth)**2)),float(np.sum((np.array(cp)-truth)**2))])
             point=v["trade_tick_size"]

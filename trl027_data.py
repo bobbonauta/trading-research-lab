@@ -18,7 +18,14 @@ def save(path, data):
         f.write(data)
         f.flush()
         os.fsync(f.fileno())
-    tmp.replace(path)
+    for attempt in range(10):
+        try:
+            tmp.replace(path)
+            break
+        except PermissionError:
+            if attempt==9:
+                raise
+            time.sleep(.2)
 
 
 def dump(path, obj):

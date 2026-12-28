@@ -47,3 +47,26 @@ class ResearchTests(unittest.TestCase):
         self.assertTrue(gate(case,case,ref,ref))
         ref["stats"]["uncertain"] = 1
         self.assertFalse(gate(case,case,ref,ref))
+
+    def test_session_gap_and_missing_quote(self):
+        from trl034 import continuity
+        t=np.arange(13)*300
+        t[6:]+=300
+        self.assertFalse(continuity(t,[(4,0,86400)])[-1])
+        self.assertTrue(continuity(t,[(4,0,1800),(4,2100,86400)])[-1])
+
+    def test_directional_trace_and_overlap(self):
+        from trl027_eval import decisions
+        r=np.rec.fromarrays([np.arange(12)*300,np.ones(12),np.ones(12),np.ones(12)],
+                            names="time,open,close,spread")
+        a=np.array([11])
+        p=np.array([[0,0,1,-1,1,0,0]])
+        data=("X",dict(trade_tick_size=.01),r,a,np.array([3600]),p,p[:,:3],
+              np.array([2]),np.array([29]),p[:,:5],np.ones(1),np.ones(1))
+        seen=[]
+        events,_=decisions([data],{29:([.1,.8,.1],-.2,4)},3600,3900,minutes={},
+                           trace=lambda *args:seen.append(args))
+        self.assertEqual(events[3600]["X"][0],0)
+        self.assertEqual(seen[0][3:5],(1,0))
+        self.assertEqual({k for k,v in seen[0][2].items() if v},
+                         {"m1_missing","disagreement","low_return","nonpositive"})
