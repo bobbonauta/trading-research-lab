@@ -2,21 +2,19 @@
 
 Trading Research Lab is an independent quantitative research project for proposing falsifiable trading hypotheses, turning them into explicit rules, and evaluating them with reproducible data and deterministic calculations. The aim is to find repeatable evidence, including evidence that rejects a strategy. Profitability is not presumed.
 
-## Current verified state — 2026-11-04
+## Current verified state
 
-This public repository contains the permanent directives, one experiment register, a minimal backtest prototype, and synthetic technical tests. It has no verified market dataset and no market-data backtest results.
+The canonical local workspace is `E:\EA Tester`; this public repository contains the permanent directives, one experiment register, one deterministic Python engine, and technical tests. Python 3.11.5 is available and the full synthetic/technical suite passes (75 tests). The engine uses the standard library for its numerical calculations and does not require an external backtest service.
 
-The host runs Python 3.11.5. Package metadata reports NumPy 1.26.4, pandas 2.1.4, Polars 1.38.1, and SciPy 1.15.3; runtime recheck found NumPy reporting 2.4.6 despite its 1.26.4 metadata, while pandas fails to import with a binary ABI mismatch (`numpy.dtype size changed`). Polars and SciPy import successfully. The checked common backtest engines were not installed. The current engine in `backtest.py` uses only the Python standard library, so the prototype does not depend on this host-library mismatch. Eight tests in `test_backtest.py` pass on synthetic bars; they do not verify market data, trading costs, or strategy performance.
+Verified Binance Vision Spot daily archives for BTCUSDT and ETHUSDT (2018–2025) exist locally under the ignored `data/` directory. Official checksum files, ZIP integrity, UTC daily grids, and exchange-filter snapshots were verified locally. Raw archives and generated JSON results are not published because redistribution rights for the data and derived files have not been established.
 
-No market-data source or dataset has been verified for this project. Local MetaQuotes terminal data directories exist, but their data provenance, coverage, quality, and redistribution rights have not been established. No matching MetaTrader, cTrader, or TradingView process was detected during reconnaissance. No demo or paper account was connected or verified.
+EXP-013 was rejected in development. EXP-014 and EXP-015 were inconclusive for low sample counts. EXP-016 (BTCUSDT) and EXP-017 (the unchanged policy transferred to ETHUSDT) passed their development gates but were inconclusive in 2022–2023 validation because they produced 20 and 21 trades respectively, below the frozen 30-trade floor. Their positive historical returns are descriptive backtest results, not evidence of future profitability. No final 2024–2025 test, paper trading, demo order, live order, deployment, or trading-account integration has been started.
 
-EXP-001 is recorded as NON VERIFICATA and blocked before a market-data backtest because there is no verified data source or dataset and market-specific costs are not frozen. Its SMA crossover remains a proposal. No backtest or paper-trading performance results exist. No live or demo orders have been sent. There are no GitHub Actions, deployments, or trading-account integrations.
+## Engine scope
 
-## Prototype engine scope
+The engine evaluates completed-bar signals and executes no earlier than the next bar open. It supports the original SMA crossover, fixed research strategies, and the frozen adaptive volatility-expansion breakout used by EXP-016/017. The adaptive policy is long-only and cash-only: it recalculates an efficiency-ratio/EMA regime and a true-range expansion condition from observed bars, with fixed commissions, spread, slippage, quantity constraints, benchmark comparison, accounting reconciliation, and terminal liquidation.
 
-The engine implements the proposed daily SMA(20)/SMA(100) crossover with signals evaluated on completed bars and orders attempted at the next bar open. It supports one long position, whole units, cash-only sizing, commission, spread, slippage, rejected orders when cash cannot buy one unit, and liquidation at the final bar close. It rejects missing, inconsistent, non-finite, or out-of-order OHLC bars.
-
-It assumes full fills at the modeled price. It does not simulate partial fills, order-book liquidity, margin, dividends or corporate-action adjustments, broker-specific sessions, or a benchmark. No instrument-specific cost or data convention has been selected. Synthetic test fixtures are not market data.
+The calculations assume full fills at the modeled price. They do not simulate partial fills, order-book liquidity, margin, dividends or corporate-action adjustments, broker-specific sessions, or live execution. Synthetic fixtures remain separate from market-data results.
 
 ## Research workflow
 
@@ -37,9 +35,9 @@ The first complete market experiment should reuse one canonical data source, one
 - Use deterministic code for numerical results. Any synthetic checks must be identified as synthetic and kept separate from market-data results.
 - Paper trading requires a frozen candidate, documented risk limits, and a separate explicit authorization. Research authorization does not permit live trading.
 
-## EXP-001 proposal
+## EXP-001 and later experiments
 
-The starting hypothesis is that price persistence may produce a statistical advantage after realistic costs, but the effect may be absent or regime-dependent. The proposed rule is long-only: enter when SMA(20) crosses above SMA(100) and exit when SMA(20) crosses below SMA(100), on daily bars. It has not been run on market data. The instrument, verified dataset, market-specific costs, benchmark, and final evaluation periods still need to be selected and frozen before a market test.
+EXP-001 records the original SMA(20)/SMA(100) proposal. Subsequent experiments use the same deterministic engine and chronological development/validation gates. EXP-016 is the current BTCUSDT volatility-expansion candidate and EXP-017 tests the identical frozen policy on ETHUSDT; both remain inconclusive outside sample-size requirements. The complete protocols, metrics, hashes, and limitations are recorded in [EXPERIMENTS.md](./EXPERIMENTS.md).
 
 See [EXPERIMENTS.md](./EXPERIMENTS.md) for its recorded state and [test_backtest.py](./test_backtest.py) for synthetic technical checks.
 
