@@ -896,6 +896,18 @@ class BacktestTests(unittest.TestCase):
         self.assertIsNotNone(timed_exit)
         self.assertEqual(timed_exit.reason, "exp015_trend_time_exit")
 
+    def test_exp020_uses_only_closed_net_losses_and_recovers(self):
+        from backtest import exp020_multiplier
+        from types import SimpleNamespace
+        losses = [SimpleNamespace(net_pnl=-1)] * 5
+        self.assertEqual(exp020_multiplier(losses), .5)
+        self.assertEqual(exp020_multiplier(losses + [SimpleNamespace(net_pnl=0)] * 5), 1)
+        def alternate(history, held, age):
+            return SignalDecision("SELL" if held else "BUY", "sma_cross")
+        result = run_backtest(make_bars([100]*5), initial_capital=10000, costs=BASE_COSTS,
+                              signal_policy=alternate, cash_multiplier=exp020_multiplier)
+        self.assertEqual([t.entry.quantity for t in result.trades], [99, 89])
+
     def test_exp019_filters_entries_only(self):
         from backtest import exp018, exp019
         low = make_bars([150]*180 + [100]*19 + [110])

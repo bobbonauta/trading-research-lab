@@ -630,6 +630,7 @@ def run_backtest(
     max_notional_fraction: float | None = None,
     financing_annual_rate: float = 0.0,
     maximum_holding_bars: int = 168,
+    cash_multiplier: Callable[[Sequence[Trade]], float] | None = None,
 ) -> BacktestResult:
     data = _run_inputs(bars, initial_capital, costs, constraints)
     if expected_interval_seconds is not None:
@@ -738,7 +739,10 @@ def run_backtest(
                 return
             if not 0 < decision.cash_fraction <= 1:
                 raise ValueError("invalid cash fraction")
-            fill, detail = _buy(cash * decision.cash_fraction, reference, bar.session, signal, decision.reason, costs, constraints)
+            scale = cash_multiplier(tuple(trades)) if cash_multiplier else 1.0
+            if not 0 < scale <= 1:
+                raise ValueError("invalid cash multiplier")
+            fill, detail = _buy(cash * decision.cash_fraction * scale, reference, bar.session, signal, decision.reason, costs, constraints)
             quantity = fill.quantity if fill is not None else 0.0
         else:
             equity = _marked_equity(cash, 0.0, reference, costs)
@@ -4050,11 +4054,19 @@ def exp019(history, in_position, bars_held):
     return exp018(history, in_position, bars_held)
 
 
-def run_trl011(root, development=None, *, regime=False):
+def exp020_multiplier(closed):
+    return 1 - .1 * sum(t.net_pnl < 0 for t in closed[-5:])
+
+
+def run_trl011(root, development=None, *, regime=False, feedback=False):
+    if regime and feedback:
+        raise ValueError("only one frozen policy allowed")
     root = Path(root)
     years = range(2019, 2022)
     if development is not None:
         approved = None if regime else "1AF001BF7B57C5BC4F6616BC80B7C140AC0852DBC5C2051AE958C6EA803D9726"
+        if feedback:
+            approved = None
         if _sha256_file(Path(development)).upper() != approved:
             raise ValueError("unapproved development selection")
         prior = json.loads(Path(development).read_text())
@@ -4074,7 +4086,8 @@ def run_trl011(root, development=None, *, regime=False):
             history = tuple(b for b in data.bars if b.session < start.isoformat())
             bars = tuple(b for b in data.bars if b.session.startswith(str(year)))
             args = dict(initial_capital=10000, costs=costs, constraints=rules)
-            result = run_backtest(bars, **args, signal_history=history, signal_policy=exp019 if regime else exp018)
+            result = run_backtest(bars, **args, signal_history=history, signal_policy=exp019 if regime else exp018,
+                                  cash_multiplier=exp020_multiplier if feedback else None)
             benchmark = run_buy_and_hold(bars, **args)
             row = annual[year] = {}
             for label, run in (("strategy", result), ("benchmark", benchmark)):
@@ -4092,7 +4105,7 @@ def run_trl011(root, development=None, *, regime=False):
         out["scenarios"][name] = dict(annual=annual, costs=asdict(costs), count=len(pnl),
             net=fsum(pnl), excluding_best=residual, pf=pf, positive=positive, risk=risk,
             passed=len(pnl)>=30 and residual>0 and pf is not None and pf>1 and positive*2>len(years) and risk)
-    if regime:
+    if regime or feedback:
         phase = "development" if development is None else "validation"
         baseline = root / f"TRL-011-{phase}.json"
         expected = ("1AF001BF7B57C5BC4F6616BC80B7C140AC0852DBC5C2051AE958C6EA803D9726"
@@ -4102,8 +4115,21 @@ def run_trl011(root, development=None, *, regime=False):
         reference = json.loads(baseline.read_text())
         if any(out[k] != reference[k] for k in ("filters", "manifest")):
             raise ValueError("inconsistent baseline inputs")
-        out.update(experiment="EXP-019", phase=phase, baseline_sha256=expected)
+        out.update(experiment="EXP-020" if feedback else "EXP-019", phase=phase, baseline_sha256=expected)
         for name, scenario in out["scenarios"].items():
+            if feedback:
+                original = reference["scenarios"][name]
+                def dates(record):
+                    return [(t["entry"]["fill_session"], t["exit"]["fill_session"])
+                            for row in record["annual"].values() for t in row["trades"]]
+                if dates(scenario) != dates(original):
+                    raise ArithmeticError("EXP-020 changed execution dates")
+                def max_dd(record):
+                    return max(r["strategy"]["max_drawdown_pct"] for r in record["annual"].values())
+                scenario["dd_delta_pp"] = max_dd(scenario) - max_dd(original)
+                scenario["net_delta"] = scenario["net"] - original["net"]
+                scenario["passed"] &= scenario["dd_delta_pp"] < 0
+                continue
             def worst(record):
                 return min(row["strategy"]["net_return_pct"] for row in record["annual"].values())
             scenario["worst_delta_pp"] = worst(scenario) - worst(reference["scenarios"][name])
@@ -4116,14 +4142,15 @@ def main():
     parser = argparse.ArgumentParser(description="Run deterministic research with the existing engine.")
     parser.add_argument("--dataset-dir", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--experiment", choices=("EXP-001", "EXP-013", "EXP-014", "EXP-015", "EXP-016", "EXP-017", "TRL-003", "TRL-004", "TRL-005", "TRL-008-F", "TRL-009", "TRL-011", "TRL-012"), default="EXP-001")
+    parser.add_argument("--experiment", choices=("EXP-001", "EXP-013", "EXP-014", "EXP-015", "EXP-016", "EXP-017", "TRL-003", "TRL-004", "TRL-005", "TRL-008-F", "TRL-009", "TRL-011", "TRL-012", "TRL-013"), default="EXP-001")
     parser.add_argument("--phase", choices=("development", "validation", "complete"), default="development")
     parser.add_argument("--development-results")
     args = parser.parse_args()
-    if args.experiment in ("TRL-011", "TRL-012"):
+    if args.experiment in ("TRL-011", "TRL-012", "TRL-013"):
         if args.phase == "complete" or (args.phase == "validation") != bool(args.development_results) or Path(args.output).exists():
             parser.error("annual runs require separate phases and a new output file")
-        result = run_trl011(args.dataset_dir, args.development_results, regime=args.experiment == "TRL-012")
+        result = run_trl011(args.dataset_dir, args.development_results, regime=args.experiment == "TRL-012",
+                            feedback=args.experiment == "TRL-013")
     elif args.experiment == "EXP-001":
         if args.phase != "development" or args.development_results:
             parser.error("--phase and --development-results apply only to TRL-005")
