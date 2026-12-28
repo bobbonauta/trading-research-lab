@@ -919,6 +919,22 @@ class BacktestTests(unittest.TestCase):
         self.assertIsNotNone(timed_exit)
         self.assertEqual(timed_exit.reason, "exp016_time_exit")
 
+    def test_exp017_transfer_policy_preserves_rules_with_distinct_audit_reasons(self):
+        parameters = {
+            "regime_period": 5, "ema_fast_period": 5, "ema_slow_period": 20,
+            "trend_threshold": 0.35, "breakout_lookback": 5,
+            "trend_exit_lookback": 3, "trend_max_hold": 10,
+            "volatility_period": 20, "volatility_multiple": 1.0,
+        }
+        policy = make_exp_strategy_policy("EXP-017", parameters)
+        expanded = make_bars([100.0 + 0.1 * index for index in range(60)] + [120.0])
+        decision = policy(expanded, False, 0)
+        self.assertIsNotNone(decision)
+        self.assertEqual(decision.reason, "exp017_volatility_breakout")
+        timed_exit = policy(expanded, True, 10)
+        self.assertIsNotNone(timed_exit)
+        self.assertEqual(timed_exit.reason, "exp017_time_exit")
+
     def test_cash_accounting_reconciliation_accepts_a_funded_long_trade(self):
         bars = make_bars([100.0, 101.0, 102.0])
 

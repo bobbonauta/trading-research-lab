@@ -705,3 +705,11 @@ Il calendario esistente usa domenica 17:00–venerdì 17:00 `America/New_York` c
 - **Esito:** base: rendimento netto `+5,77%`, profit factor `1,117`, max drawdown `39,76%`, costi `463,62 USDT`, 20 trade; stress: `+0,01%`, profit factor `1,0002`, max drawdown `41,01%`, costi `901,18 USDT`, 20 trade. Buy-and-hold: `−8,77%` base e `−9,02%` stress. La contabilità passa e i gate economici di rendimento, PF e drawdown passano, ma fallisce il gate di almeno 30 trade.
 - **Classificazione:** `INCONCLUSIVE`; non è evidenza sufficiente di un vantaggio riproducibile, non viene aperto il test 2024–2025 e non viene avviato paper trading.
 - **Artefatto locale:** `data/binance/spot/monthly/klines/BTCUSDT/1d/EXP-016-validation.json`, 55.416 byte, SHA-256 `045df9073c0f04a59d2a29529df5e7593e5a2041145124bdcd2c576aba831e11`; escluso da Git tramite `data/`.
+
+### EXP-017 — Trasferimento cross-asset della politica EXP-016
+
+- **Ipotesi falsificabile:** la politica di breakout con espansione di volatilità di EXP-016 può mantenere il comportamento economico su ETHUSDT senza alcun ritocco dei parametri; il trasferimento fallisce se i gate non passano nelle finestre ETH indipendenti.
+- **Mercato e dati:** ETHUSDT Spot, barre 1d UTC, stessi archivi Binance Vision già verificati in `data/binance/spot/monthly/klines/ETHUSDT/1d`; sviluppo 2018–2021, validazione 2022–2023, test finale 2024–2025 chiuso. Nessun dato nuovo e nessuna modifica agli archivi.
+- **Regole congelate:** identiche a EXP-016, senza ottimizzazione: `ER5 >= 0,35`, `EMA5 > EMA20`, `close > EMA5`, breakout sopra il massimo delle 5 barre precedenti con vera escursione almeno pari alla media delle 20 vere escursioni precedenti; uscita sotto il minimo delle 3 barre precedenti o dopo 10 barre. Long-only, cash-only, una posizione, costi base/stress invariati.
+- **Gate:** almeno 30 trade completati in entrambi gli scenari, rendimento netto positivo e profit factor >1 in base e stress, drawdown inferiore al buy-and-hold ETH corrispondente. Se i gate di sviluppo passano, validare una sola volta 2022–2023; nessun test finale o paper trading.
+- **Stato:** IN TEST; nessun rendimento calcolato al momento della registrazione.

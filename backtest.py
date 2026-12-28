@@ -21,7 +21,7 @@ from histdata import aggregate_histdata_m1, load_histdata_m1_year_from_zip
 FAST_PERIOD = 20
 SLOW_PERIOD = 100
 Side = Literal["BUY", "SELL"]
-Reason = Literal["sma_cross", "end_of_test", "benchmark", "data_gap_liquidation", "exp002_channel_breakout", "exp002_channel_exit", "exp003_rsi_entry", "exp003_rsi_exit", "exp003_time_stop", "exp004_volatility_shock", "exp004_time_stop", "exp005_compression_breakout", "exp005_trailing_exit", "exp005_time_stop", "exp006_capitulation_entry", "exp006_reversion_exit", "exp006_time_stop", "exp007_channel_breakout", "exp007_channel_exit", "exp007_time_stop", "exp008_rsi_entry", "exp008_rsi_exit", "exp008_time_stop", "exp009_compression_breakout", "exp009_channel_exit", "exp009_time_stop", "exp010_long_strong", "exp010_long_weak", "exp010_short_strong", "exp010_short_weak", "exp010_opposite_signal_exit", "exp010_stop_loss", "exp010_take_profit", "exp010_time_exit", "exp011_london_breakout", "exp011_ny_breakout", "exp011_time_exit", "exp011_stop_loss", "exp012_shock_reversal", "exp012_stop_loss", "exp012_midpoint_target", "exp012_time_exit", "exp013_trend_breakout", "exp013_trend_exit", "exp013_trend_time_exit", "exp013_mean_reversion_entry", "exp013_mean_reversion_exit", "exp013_mean_reversion_time_exit", "exp014_trend_breakout", "exp014_trend_exit", "exp014_trend_time_exit", "exp015_trend_breakout", "exp015_trend_exit", "exp015_trend_time_exit", "exp016_volatility_breakout", "exp016_trend_exit", "exp016_time_exit", "margin_liquidation", "trl009_static_benchmark"]
+Reason = Literal["sma_cross", "end_of_test", "benchmark", "data_gap_liquidation", "exp002_channel_breakout", "exp002_channel_exit", "exp003_rsi_entry", "exp003_rsi_exit", "exp003_time_stop", "exp004_volatility_shock", "exp004_time_stop", "exp005_compression_breakout", "exp005_trailing_exit", "exp005_time_stop", "exp006_capitulation_entry", "exp006_reversion_exit", "exp006_time_stop", "exp007_channel_breakout", "exp007_channel_exit", "exp007_time_stop", "exp008_rsi_entry", "exp008_rsi_exit", "exp008_time_stop", "exp009_compression_breakout", "exp009_channel_exit", "exp009_time_stop", "exp010_long_strong", "exp010_long_weak", "exp010_short_strong", "exp010_short_weak", "exp010_opposite_signal_exit", "exp010_stop_loss", "exp010_take_profit", "exp010_time_exit", "exp011_london_breakout", "exp011_ny_breakout", "exp011_time_exit", "exp011_stop_loss", "exp012_shock_reversal", "exp012_stop_loss", "exp012_midpoint_target", "exp012_time_exit", "exp013_trend_breakout", "exp013_trend_exit", "exp013_trend_time_exit", "exp013_mean_reversion_entry", "exp013_mean_reversion_exit", "exp013_mean_reversion_time_exit", "exp014_trend_breakout", "exp014_trend_exit", "exp014_trend_time_exit", "exp015_trend_breakout", "exp015_trend_exit", "exp015_trend_time_exit", "exp016_volatility_breakout", "exp016_trend_exit", "exp016_time_exit", "exp017_volatility_breakout", "exp017_trend_exit", "exp017_time_exit", "margin_liquidation", "trl009_static_benchmark"]
 DecisionAction = Literal["BUY", "SELL", "EXIT", "HOLD"]
 TIMESTAMP_SWITCH_DATE = date(2025, 1, 1)
 DEFAULT_START = date(2018, 1, 1)
@@ -1556,7 +1556,7 @@ def make_exp_strategy_policy(experiment_id: str, parameters: dict) -> SignalPoli
 
         return compressed_volatility_breakout
 
-    if experiment_id == "EXP-016":
+    if experiment_id in ("EXP-016", "EXP-017"):
         regime_period = int(parameters["regime_period"])
         ema_fast_period = int(parameters["ema_fast_period"])
         ema_slow_period = int(parameters["ema_slow_period"])
@@ -1578,12 +1578,13 @@ def make_exp_strategy_policy(experiment_id: str, parameters: dict) -> SignalPoli
         def volatility_breakout(history: Sequence[Bar], in_position: bool, bars_held: int) -> SignalDecision | None:
             current = history[-1]
             if in_position:
+                reason_prefix = "exp016" if experiment_id == "EXP-016" else "exp017"
                 if bars_held >= trend_max_hold:
-                    return SignalDecision("SELL", "exp016_time_exit")
+                    return SignalDecision("SELL", f"{reason_prefix}_time_exit")
                 if len(history) >= trend_exit_lookback + 1:
                     prior_lows = [bar.low for bar in history[-trend_exit_lookback - 1:-1]]
                     if current.close < min(prior_lows):
-                        return SignalDecision("SELL", "exp016_trend_exit")
+                        return SignalDecision("SELL", f"{reason_prefix}_trend_exit")
                 return None
             if len(history) < max(ema_slow_period, regime_period + 1, volatility_period + 2, breakout_lookback + 1):
                 return None
@@ -1610,7 +1611,8 @@ def make_exp_strategy_policy(experiment_id: str, parameters: dict) -> SignalPoli
                 return None
             prior_highs = [bar.high for bar in history[-breakout_lookback - 1:-1]]
             if current.close > max(prior_highs):
-                return SignalDecision("BUY", "exp016_volatility_breakout")
+                reason_prefix = "exp016" if experiment_id == "EXP-016" else "exp017"
+                return SignalDecision("BUY", f"{reason_prefix}_volatility_breakout")
             return None
 
         return volatility_breakout
@@ -3589,6 +3591,8 @@ EXP016_PARAMETERS = {
     "volatility_multiple": 1.0,
 }
 EXP016_CONFIG_ID = "VOL_EXPANSION_ER5"
+EXP017_PARAMETERS = EXP016_PARAMETERS.copy()
+EXP017_CONFIG_ID = "VOL_EXPANSION_ER5_ETH"
 
 
 def _exp013_run_record(
@@ -3655,12 +3659,17 @@ def _run_adaptive_development(
     parameters: dict,
     config_id: str,
     strategy_description: str,
+    symbol: str = "BTCUSDT",
+    instrument: str = "BTCUSDT Spot",
+    data_source: str = "Binance Vision Spot monthly klines",
     initial_capital: float = 10_000.0,
 ) -> dict:
     """Run one frozen adaptive-regime hypothesis on the development window."""
     root = Path(dataset_dir)
     dev_start, dev_end = EXP013_WINDOWS["development"]
-    loaded = load_binance_vision_klines(root, start_session=dev_start, end_session=dev_end)
+    loaded = load_binance_vision_klines(
+        root, start_session=dev_start, end_session=dev_end, symbol=symbol,
+    )
     constraints = load_binance_quantity_constraints(root / "exchange_filters_snapshot.json")
     dev_bars = loaded.bars
     if len(dev_bars) != 1461:
@@ -3701,7 +3710,7 @@ def _run_adaptive_development(
     return {
         "order": experiment_id,
         "phase": "development",
-        "instrument": "BTCUSDT Spot",
+        "instrument": instrument,
         "timeframe": "1d UTC",
         "strategy": strategy_description,
         "config_id": config_id,
@@ -3710,7 +3719,7 @@ def _run_adaptive_development(
         "cost_scenarios_bps": {name: asdict(model) for name, model in EXP013_COSTS.items()},
         "windows": {name: [bounds[0].isoformat(), bounds[1].isoformat()] for name, bounds in EXP013_WINDOWS.items()},
         "data": {
-            "source": "Binance Vision Spot monthly klines",
+            "source": data_source,
             "loaded_period": f"{dev_start.isoformat()} through {dev_end.isoformat()}",
             "archive_count_loaded": loaded.archive_count,
             "rows_loaded": len(dev_bars),
@@ -3777,6 +3786,21 @@ def run_exp016_development(dataset_dir: str | Path, *, initial_capital: float = 
     )
 
 
+def run_exp017_development(dataset_dir: str | Path, *, initial_capital: float = 10_000.0) -> dict:
+    """Run the frozen EXP-016 policy transferred to ETHUSDT on 2018-2021."""
+    return _run_adaptive_development(
+        dataset_dir,
+        experiment_id="EXP-017",
+        parameters=EXP017_PARAMETERS,
+        config_id=EXP017_CONFIG_ID,
+        strategy_description="causal ETHUSDT transfer of the volatility-expansion breakout EA",
+        symbol="ETHUSDT",
+        instrument="ETHUSDT Spot",
+        data_source="Binance Vision Spot monthly klines, ETHUSDT",
+        initial_capital=initial_capital,
+    )
+
+
 def _run_adaptive_validation(
     dataset_dir: str | Path,
     development_result_path: str | Path,
@@ -3785,6 +3809,9 @@ def _run_adaptive_validation(
     parameters: dict,
     config_id: str,
     strategy_description: str,
+    symbol: str = "BTCUSDT",
+    instrument: str = "BTCUSDT Spot",
+    data_source: str = "Binance Vision Spot monthly klines",
     initial_capital: float = 10_000.0,
 ) -> dict:
     """Open 2022-2023 only if the matching frozen development gate passed."""
@@ -3811,7 +3838,9 @@ def _run_adaptive_validation(
     root = Path(dataset_dir)
     dev_start, dev_end = EXP013_WINDOWS["development"]
     val_start, val_end = EXP013_WINDOWS["validation"]
-    loaded = load_binance_vision_klines(root, start_session=dev_start, end_session=val_end)
+    loaded = load_binance_vision_klines(
+        root, start_session=dev_start, end_session=val_end, symbol=symbol,
+    )
     constraints = load_binance_quantity_constraints(root / "exchange_filters_snapshot.json")
     dev_bars = tuple(bar for bar in loaded.bars if dev_start.isoformat() <= bar.session <= dev_end.isoformat())
     val_bars = tuple(bar for bar in loaded.bars if val_start.isoformat() <= bar.session <= val_end.isoformat())
@@ -3848,7 +3877,7 @@ def _run_adaptive_validation(
     decision = _exp013_economic_gates(cost_records, benchmarks)
     return {
         **output,
-        "instrument": "BTCUSDT Spot",
+        "instrument": instrument,
         "timeframe": "1d UTC",
         "strategy": strategy_description,
         "config_id": config_id,
@@ -3856,7 +3885,7 @@ def _run_adaptive_validation(
         "initial_capital_usdt": initial_capital,
         "cost_scenarios_bps": {name: asdict(model) for name, model in EXP013_COSTS.items()},
         "data": {
-            "source": "Binance Vision Spot monthly klines",
+            "source": data_source,
             "loaded_period": f"{dev_start.isoformat()} through {val_end.isoformat()}",
             "archive_count_loaded": loaded.archive_count,
             "rows_loaded": len(loaded.bars),
@@ -3949,11 +3978,32 @@ def run_exp016_validation(
     )
 
 
+def run_exp017_validation(
+    dataset_dir: str | Path,
+    development_result_path: str | Path,
+    *,
+    initial_capital: float = 10_000.0,
+) -> dict:
+    """Open ETHUSDT 2022-2023 only if EXP-017 development passed."""
+    return _run_adaptive_validation(
+        dataset_dir,
+        development_result_path,
+        experiment_id="EXP-017",
+        parameters=EXP017_PARAMETERS,
+        config_id=EXP017_CONFIG_ID,
+        strategy_description="causal ETHUSDT transfer of the volatility-expansion breakout EA",
+        symbol="ETHUSDT",
+        instrument="ETHUSDT Spot",
+        data_source="Binance Vision Spot monthly klines, ETHUSDT",
+        initial_capital=initial_capital,
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description="Run deterministic research with the existing engine.")
     parser.add_argument("--dataset-dir", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--experiment", choices=("EXP-001", "EXP-013", "EXP-014", "EXP-015", "EXP-016", "TRL-003", "TRL-004", "TRL-005", "TRL-008-F", "TRL-009"), default="EXP-001")
+    parser.add_argument("--experiment", choices=("EXP-001", "EXP-013", "EXP-014", "EXP-015", "EXP-016", "EXP-017", "TRL-003", "TRL-004", "TRL-005", "TRL-008-F", "TRL-009"), default="EXP-001")
     parser.add_argument("--phase", choices=("development", "validation", "complete"), default="development")
     parser.add_argument("--development-results")
     args = parser.parse_args()
@@ -4013,6 +4063,17 @@ def main():
             result = run_exp016_validation(args.dataset_dir, args.development_results)
         else:
             parser.error("EXP-016 supports only separate development and validation phases")
+    elif args.experiment == "EXP-017":
+        if args.phase == "development":
+            if args.development_results:
+                parser.error("EXP-017 development does not accept --development-results")
+            result = run_exp017_development(args.dataset_dir)
+        elif args.phase == "validation":
+            if not args.development_results:
+                parser.error("EXP-017 validation requires --development-results")
+            result = run_exp017_validation(args.dataset_dir, args.development_results)
+        else:
+            parser.error("EXP-017 supports only separate development and validation phases")
     elif args.experiment == "TRL-005":
         result = run_trl005(
             args.dataset_dir, phase=args.phase, development_result_path=args.development_results
