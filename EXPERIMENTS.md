@@ -1036,3 +1036,9 @@ EXP-036, inversione su eccesso laterale. Stessi tick e protocollo 0b6dff2. Svilu
 ### TRL-032 — EXP-037, CONCLUSA, SCARTATA
 
 Rottura direzionale su stessi tick. Sviluppo 81 operazioni, 41 incerte, netto penalizzato -473,83 USD. Controllo 84 trade, 37 incerti, netto penalizzato -409,18 USD, PF 0,209, DD chiuso 4,09%. Stress -418,16 USD. Tutte le ipotesi respinte. 114 test tecnici superati. Impronta tick comune 7636369fde6bc72766001493d6307e8fb10a47cc0e54e685ba091289de41aae9. Gli intervalli oltre 60 secondi non provano da soli un guasto del feed.
+
+### TRL-033 — EXP-038, Codex, 28 dicembre 2026, da a4ddf69, IN TEST
+
+Diagnosi tecnica dopo la serie 030–032. Il confronto con le barre M5 trova un solo intervallo M5 con barra ma senza tick per simbolo. Gli intervalli fra 60 e 300 secondi sono molto più frequenti sul gas. I volumi non coincidono sempre. Nessuna modifica alle penalità. Nuova ipotesi esplorativa: un eccesso M5 dopo intensa attività può riassorbirsi nella barra seguente prima che il rischio di discontinuità domini. Una sola configurazione, stessi tre strumenti, trimestre sviluppo e controllo, portafoglio, capitale, stress e criteri di 030. Confronto con liquidità e 035, p stress <=0,05/4. Nessuna indipendenza dai test precedenti. Stop dopo questo test se la copertura impedisce una verifica credibile.
+
+Ultime 24 M5 contigue nello stesso giorno. Ultimo corpo assoluto almeno due volte il range medio delle 23 precedenti e tick volume almeno doppio della mediana precedente. Inversione alla prima quotazione della barra seguente, uscita dopo 5 minuti, stop due range medi precedenti. Escludere solo ingressi o uscite al cambio di giorno. Stessi limiti e penalità. Nessuna ricerca delle soglie migliori. Sintesi nello stesso file locale.
