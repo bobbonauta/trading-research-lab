@@ -4042,9 +4042,16 @@ def exp018(history, in_position, bars_held):
     return None
 
 
-def run_trl011(root):
+def run_trl011(root, development=None):
     root = Path(root)
     years = range(2019, 2022)
+    if development is not None:
+        if _sha256_file(Path(development)).upper() != "1AF001BF7B57C5BC4F6616BC80B7C140AC0852DBC5C2051AE958C6EA803D9726":
+            raise ValueError("unapproved TRL-011 selection")
+        prior = json.loads(Path(development).read_text())
+        if not prior["selected"] or prior["manifest"] != _sha256_file(root / "download_manifest.json") or prior["filters"] != _sha256_file(root / "exchange_filters_snapshot.json"):
+            raise ValueError("inconsistent TRL-011 inputs")
+        years = range(2022, 2024)
     data = load_binance_vision_klines(root, start_session=date(2018,1,1), end_session=date(years[-1],12,31))
     snapshot = root / "exchange_filters_snapshot.json"
     rules = load_binance_quantity_constraints(snapshot)
@@ -4089,9 +4096,9 @@ def main():
     parser.add_argument("--development-results")
     args = parser.parse_args()
     if args.experiment == "TRL-011":
-        if args.phase != "development" or args.development_results or Path(args.output).exists():
-            parser.error("TRL-011 requires development and a new output file")
-        result = run_trl011(args.dataset_dir)
+        if args.phase == "complete" or (args.phase == "validation") != bool(args.development_results) or Path(args.output).exists():
+            parser.error("TRL-011 requires separate phases and a new output file")
+        result = run_trl011(args.dataset_dir, args.development_results)
     elif args.experiment == "EXP-001":
         if args.phase != "development" or args.development_results:
             parser.error("--phase and --development-results apply only to TRL-005")
