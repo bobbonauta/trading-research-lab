@@ -794,3 +794,28 @@ Acquisizione tecnica locale [FXCM CandleData](https://github.com/fxcm/MarketData
 Incroci nel 2018–2022. Uso economico sospeso fino a chiarimento del feed, copertura e costi MT5. EURUSD HistData 2023 ordinato per timestamp univoco EST +5 ore verso UTC, intervalli >1 e <48 ore da lun–gio a lun–ven tra minuti 59 e 00. FXCM presente in 607/635 ore mancanti, 536/559 intervalli interamente coperti, inclusi entrambi quelli di tre ore. Confronto di timestamp, nessuna fusione o ricostruzione M1.
 
 [HistData](https://www.histdata.com/f-a-q/) XAUUSD, SPXUSD, NSXUSD, GRXEUR e WTIUSD non acquisiti. Accesso al sito negato dal browser, nessun aggiramento. Equivalenza con CFD del broker non dimostrata. Nessun conto, acquisto, backtest, pubblicazione o modifica all'EA.
+
+### TRL-018 — Codex, 2026-12-28, da f698d87, CONCLUSA con esito PARZIALE
+
+Revisione tecnica locale 2018–2023. Nessuna strategia, nessun rendimento o test finale. SHA-256 dei 942 gzip conformi ad audit017.json. Ordine EURUSD, GBPUSD, USDJPY. Ask < Bid in apertura 768/363/380, in chiusura 768/363/379. Tutte le 1510 chiusure incrociate si ripresentano identiche all'apertura contigua (revisione TRL-017). Spread nullo in apertura 3332/552/1959. Nessuna imputazione. Su tutte le coppie tra 30 giugno 2023 20 UTC e 9 luglio 21 UTC passano 217 ore, weekend inclusi. HistData EURUSD contiene 77 ore da 60 minuti tra questi estremi. FXCM m1 EURUSD 2023/27 restituisce solo intestazione.
+
+Confronto A con load_histdata_m1_year_from_zip (ASCII 2020, MT altri), EST fisso +5, escluso 2024. Per anno sorgente 2018–23, ore con 60 M1 distinti 5742/6060/5859/5034/5809/4927. Di queste con H1 FXCM allo stesso timestamp 5681/5970/5819/5022/5781/4823. Le 607 ore di TRL-017 sono corrispondenze nominali, non prezzi sostitutivi.
+
+Confronto B diagnostico indipendente dalla completezza H1. Per ogni anno sorgente prendi Bid close M1 al minuto 59 una volta per ora t UTC, richiedi FXCM BidClose sia a t sia a t−1h nello stesso archivio annuale. Scarto assoluto in pip (0,0001). Confronta t con una variante che usa t−1h solo tra ultima domenica marzo 01 UTC inclusa e ultima domenica ottobre 01 UTC esclusa. Soglia diagnostica >5 pip con tolleranza 1e-9 in prezzo.
+
+| Anno | Coppie di osservazioni | Mediana nominale / variante | Oltre soglia nominale / variante |
+|---|---:|---:|---:|
+| 2018 | 6120 | 2,2 / 0,2 | 1952 / 170 |
+| 2019 | 6019 | 0,9 / 0,1 | 1145 / 1 |
+| 2020 | 6098 | 1,5 / 0,1 | 1874 / 8 |
+| 2021 | 6143 | 1,1 / 0,1 | 1428 / 6 |
+| 2022 | 6172 | 2,0 / 0,1 | 2151 / 10 |
+| 2023 | 5243 | 1,0 / 0,1 | 1346 / 2 |
+
+Esplorati anche ±1h e calendario USA (seconda domenica marzo 07 UTC, prima novembre 06 UTC, richiedendo solo t e ora selezionata). USA lascia 2/170/342/160/206/137 scarti oltre soglia. Nessuna regola unica confermata. Non attribuire la causa a una fonte, non scegliere offset annuali a posteriori. Servono timestamp indipendenti alle transizioni. Nessun riallineamento o fusione.
+
+[FXCM](https://github.com/fxcm/MarketData/blob/master/CandleData/README.md) indica UTC e prezzi indicativi, elenco anni fino al 2018. [Tick FXCM](https://github.com/fxcm/MarketData/blob/master/TickData/README.md) dal 2019, GET pubblico EURUSD 2022/1 e 2023/27 con redirect restituisce HTML, nessun gzip. [Darwinex](https://www.darwinex.com/tick-data) riservato ai clienti live. Nessuna alternativa completa verificata senza conto.
+
+Specifica proposta per EURUSD OTC MT5, non implementata. Segnale solo a chiusura H1 Bid verificata, esecuzione al primo tick valido successivo nella sessione contigua. Acquisto Ask, vendita Bid, slippage avverso separato. Non sommare lo spread di _execution_price ai prezzi già eseguibili. Stop long su Bid e short su Ask, gap al primo prezzo disponibile, nessuna sottrazione di spread fisso per trigger short. Valutazione al lato di liquidazione. Distinguere il modello sintetico precedente. Bloccare nuovi ingressi con dati mancanti, incrociati, non sincronizzati o spread nullo non confermato. Se una posizione aperta attraversa una lacuna irrisolta, invalidare la simulazione. Verificare calendario e fuso server, tick size e valore, taglia, passo, stop minimi, leva, margine, conversioni, commissioni, swap per verso e rollover multiplo. Richiedere parità su esecuzioni e contabilità con casi deterministici prima di test economici. [Stop MT5](https://www.metatrader5.com/en/terminal/help/trading/general_concept) e [tick generati](https://www.metatrader5.com/en/terminal/help/algotrading/tick_generation) da distinguere dai tick reali.
+
+Decisione: dati non ammessi per validazione economica MT5. Richiedere campione Bid/Ask con riferimento temporale verificabile e specifiche storiche del broker. Nessun conto, acquisto, backtest, pubblicazione o modifica al motore.
