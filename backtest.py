@@ -21,7 +21,7 @@ from histdata import aggregate_histdata_m1, load_histdata_m1_year_from_zip
 FAST_PERIOD = 20
 SLOW_PERIOD = 100
 Side = Literal["BUY", "SELL"]
-Reason = Literal["sma_cross", "end_of_test", "benchmark", "data_gap_liquidation", "exp002_channel_breakout", "exp002_channel_exit", "exp003_rsi_entry", "exp003_rsi_exit", "exp003_time_stop", "exp004_volatility_shock", "exp004_time_stop", "exp005_compression_breakout", "exp005_trailing_exit", "exp005_time_stop", "exp006_capitulation_entry", "exp006_reversion_exit", "exp006_time_stop", "exp007_channel_breakout", "exp007_channel_exit", "exp007_time_stop", "exp008_rsi_entry", "exp008_rsi_exit", "exp008_time_stop", "exp009_compression_breakout", "exp009_channel_exit", "exp009_time_stop", "exp010_long_strong", "exp010_long_weak", "exp010_short_strong", "exp010_short_weak", "exp010_opposite_signal_exit", "exp010_stop_loss", "exp010_take_profit", "exp010_time_exit", "exp011_london_breakout", "exp011_ny_breakout", "exp011_time_exit", "exp011_stop_loss", "exp012_shock_reversal", "exp012_stop_loss", "exp012_midpoint_target", "exp012_time_exit", "exp013_trend_breakout", "exp013_trend_exit", "exp013_trend_time_exit", "exp013_mean_reversion_entry", "exp013_mean_reversion_exit", "exp013_mean_reversion_time_exit", "exp014_trend_breakout", "exp014_trend_exit", "exp014_trend_time_exit", "exp015_trend_breakout", "exp015_trend_exit", "exp015_trend_time_exit", "exp016_volatility_breakout", "exp016_trend_exit", "exp016_time_exit", "exp017_volatility_breakout", "exp017_trend_exit", "exp017_time_exit", "margin_liquidation", "trl009_static_benchmark", "exp018_momentum", "exp018_exit"]
+Reason = Literal["sma_cross", "end_of_test", "benchmark", "data_gap_liquidation", "exp002_channel_breakout", "exp002_channel_exit", "exp003_rsi_entry", "exp003_rsi_exit", "exp003_time_stop", "exp004_volatility_shock", "exp004_time_stop", "exp005_compression_breakout", "exp005_trailing_exit", "exp005_time_stop", "exp006_capitulation_entry", "exp006_reversion_exit", "exp006_time_stop", "exp007_channel_breakout", "exp007_channel_exit", "exp007_time_stop", "exp008_rsi_entry", "exp008_rsi_exit", "exp008_time_stop", "exp009_compression_breakout", "exp009_channel_exit", "exp009_time_stop", "exp010_long_strong", "exp010_long_weak", "exp010_short_strong", "exp010_short_weak", "exp010_opposite_signal_exit", "exp010_stop_loss", "exp010_take_profit", "exp010_time_exit", "exp011_london_breakout", "exp011_ny_breakout", "exp011_time_exit", "exp011_stop_loss", "exp012_shock_reversal", "exp012_stop_loss", "exp012_midpoint_target", "exp012_time_exit", "exp013_trend_breakout", "exp013_trend_exit", "exp013_trend_time_exit", "exp013_mean_reversion_entry", "exp013_mean_reversion_exit", "exp013_mean_reversion_time_exit", "exp014_trend_breakout", "exp014_trend_exit", "exp014_trend_time_exit", "exp015_trend_breakout", "exp015_trend_exit", "exp015_trend_time_exit", "exp016_volatility_breakout", "exp016_trend_exit", "exp016_time_exit", "exp017_volatility_breakout", "exp017_trend_exit", "exp017_time_exit", "margin_liquidation", "trl009_static_benchmark", "exp018_momentum", "exp018_exit", "exp021_breakout", "exp021_stop", "exp021_exit"]
 DecisionAction = Literal["BUY", "SELL", "EXIT", "HOLD"]
 TIMESTAMP_SWITCH_DATE = date(2025, 1, 1)
 DEFAULT_START = date(2018, 1, 1)
@@ -1022,6 +1022,34 @@ def _trl009_observed_history(history: Sequence[Bar]) -> tuple[Bar, ...]:
 
 def make_trl009_policy(experiment_id: str, parameters: dict, *, spread_pips: float = 1.0) -> SignalPolicy:
     """Construct one preregistered TRL-009 policy; no parameter search is performed."""
+    if experiment_id == "EXP-021":
+        def directional(history, position, bars_held):
+            close = history[-1].close
+            if position:
+                channel = history[-25:-1]
+                if (bars_held >= 168 or
+                    (position == "BUY" and close < min(b.low for b in channel)) or
+                    (position == "SELL" and close > max(b.high for b in channel))):
+                    return SignalDecision("EXIT", "exp021_exit")
+                return None
+            if len(history) < 121:
+                return None
+            channel = history[-49:-1]
+            if close > max(b.high for b in channel):
+                side = "BUY"
+            elif close < min(b.low for b in channel):
+                side = "SELL"
+            else:
+                return None
+            fast = fmean(b.close for b in history[-24:])
+            slow = fmean(b.close for b in history[-120:])
+            if (side == "BUY" and fast <= slow) or (side == "SELL" and fast >= slow):
+                return None
+            atr = fmean(_true_range_at(history, i) for i in range(len(history)-24, len(history)))
+            if atr > 0:
+                return SignalDecision(side, "exp021_breakout", stop_distance=2*atr, stop_reason="exp021_stop")
+            return None
+        return directional
     if experiment_id == "EXP-010":
         management = str(parameters["management"])
         if management not in ("A", "B"):
@@ -3065,7 +3093,10 @@ def _trl009_validation_gates(
     return {"gates": gates, "directional_drawdown_checks": dd_checks, "classification": classification}
 
 
-def run_trl009_development(dataset_dir: str | Path, *, initial_capital: float = 10_000.0) -> dict:
+TRL014_CONFIGS = {"EXP-021": ({"config_id": "H48", "parameters": {}},)}
+
+
+def run_trl009_development(dataset_dir: str | Path, *, initial_capital: float = 10_000.0, trl014=False) -> dict:
     """Run only the frozen 2018-2020 development stage; validation years remain unopened."""
     dev_start, dev_end = TRL008F_WINDOWS["development"]
     bars, annual_data = _trl008f_load_market_bars(dataset_dir, years=(2018, 2019, 2020))
@@ -3091,7 +3122,8 @@ def run_trl009_development(dataset_dir: str | Path, *, initial_capital: float = 
     ):
         raise ArithmeticError("TRL-009 development benchmark accounting failed")
     experiments = {}
-    for experiment_id, configurations in TRL009_CONFIGS.items():
+    configs = TRL014_CONFIGS if trl014 else TRL009_CONFIGS
+    for experiment_id, configurations in configs.items():
         config_records = {}
         for frozen in configurations:
             config_id = frozen["config_id"]
@@ -3133,7 +3165,7 @@ def run_trl009_development(dataset_dir: str | Path, *, initial_capital: float = 
         experiments[experiment_id] = {"configurations": config_records}
     selected = _trl009_select_development(experiments, benchmarks["base"])
     return {
-        "order": "TRL-009",
+        "order": "TRL-014" if trl014 else "TRL-009",
         "phase": "development",
         "market": "EURUSD HistData Bid, long and short simulation",
         "timeframe": "H1 UTC, complete bars aggregated from M1",
@@ -3144,7 +3176,7 @@ def run_trl009_development(dataset_dir: str | Path, *, initial_capital: float = 
         "cost_scenarios": {name: asdict(model) for name, model in TRL009_COSTS.items()},
         "short_financing_annual_rates": TRL009_FINANCING_RATES,
         "windows": {"development": [dev_start.isoformat(), dev_end.isoformat()],
-                    "validation": [TRL008F_WINDOWS["validation"][0].isoformat(), TRL008F_WINDOWS["validation"][1].isoformat()]},
+                    "validation": [TRL008F_WINDOWS["validation"][0].isoformat(), "2023-12-31" if trl014 else TRL008F_WINDOWS["validation"][1].isoformat()]},
         "data": {
             "source": "HistData EURUSD M1 Bid; fixed EST UTC-05:00 converted to UTC",
             "annual_archives": annual_data,
@@ -3156,8 +3188,8 @@ def run_trl009_development(dataset_dir: str | Path, *, initial_capital: float = 
         "benchmark_exposure_fraction": TRL009_MAX_NOTIONAL_FRACTION,
         "cash_reference_usd": {"initial_equity": initial_capital, "net_return_pct": 0.0, "max_drawdown_pct": 0.0},
         "development": {
-            "configuration_count": sum(len(items) for items in TRL009_CONFIGS.values()),
-            "strategy_runs": 2 * sum(len(items) for items in TRL009_CONFIGS.values()),
+            "configuration_count": sum(map(len, configs.values())),
+            "strategy_runs": 2 * sum(map(len, configs.values())),
             "benchmarks": benchmarks,
             "experiments": experiments,
             "selected_for_validation": selected,

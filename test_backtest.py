@@ -896,6 +896,19 @@ class BacktestTests(unittest.TestCase):
         self.assertIsNotNone(timed_exit)
         self.assertEqual(timed_exit.reason, "exp015_trend_time_exit")
 
+    def test_exp021_direction_and_stop(self):
+        from backtest import make_trl009_policy
+        policy = make_trl009_policy("EXP-021", {})
+        for sign, side in ((1, "BUY"), (-1, "SELL")):
+            bars = make_bars([500 + i*sign for i in range(120)] + [500+130*sign])
+            self.assertIsNone(policy(bars[:-1], None, 0))
+            entry = policy(bars, None, 0)
+            self.assertEqual(entry.action, side)
+            self.assertAlmostEqual(entry.stop_distance, 2*(23*2+12)/24)
+            self.assertIsNone(policy(bars, side, 167))
+            self.assertEqual(policy(bars, side, 168).action, "EXIT")
+            self.assertEqual(policy(bars, "SELL" if sign == 1 else "BUY", 1).action, "EXIT")
+
     def test_exp020_uses_only_closed_net_losses_and_recovers(self):
         from backtest import exp020_multiplier
         from types import SimpleNamespace
