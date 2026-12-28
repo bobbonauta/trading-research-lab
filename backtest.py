@@ -120,7 +120,7 @@ SignalPolicy = Callable[[Sequence[Bar], bool | Side | None, int], SignalDecision
 @dataclass(frozen=True)
 class Fill:
     side: Side
-    reason: Reason
+    reason: Reason | Literal["tick_entry", "tick_stop", "tick_exit"]
     signal_session: str | None
     fill_session: str
     reference_price: float
@@ -605,6 +605,103 @@ def _exact_forex_fill(
         price = _execution_price(reference, side, costs)
     fee = _commission(price, quantity, costs)
     return Fill(side, reason, signal, session, reference, price, quantity, fee, execution_type), None
+
+
+@dataclass(frozen=True)
+class ForexTick:
+    """Atomic EURUSD quote. Missing or unverified coverage must be flagged upstream."""
+    at: datetime
+    bid: float
+    ask: float
+    continuous: bool
+
+
+def execute_eurusd_ticks(
+    ticks: Sequence[ForexTick], *, signal_close: datetime, exit_close: datetime,
+    side: Side, quantity: float, stop: float, costs: ForexCostModel,
+    rules: QuantityConstraints, tick_size: float, min_stop_ticks: int,
+    max_gap: timedelta, equity_usd: float, leverage: float,
+    rollovers: Sequence[tuple[datetime, float, float]],
+) -> Trade:
+    """Price one isolated H1 instruction in a verified continuous UTC session.
+
+    Start at the close boundary (first eligible tick), never skip bad quotes.
+    Rollover rows give signed USD costs per 100k EUR long/short, including
+    calendar multipliers. Caller supplies a complete schedule and coverage flags.
+    No partial fills, forced liquidation model or broker connection.
+    """
+    def utc(t):
+        return t.utcoffset() == timedelta(0)
+
+    if side not in ("BUY", "SELL") or costs.spread_total_pips != 0:
+        raise ValueError("use BUY/SELL and zero synthetic spread with observed quotes")
+    if any(not utc(t) or t.minute or t.second or t.microsecond for t in (signal_close, exit_close)) or exit_close <= signal_close:
+        raise ValueError("require ordered UTC H1 boundaries")
+    if not timedelta(0) < max_gap <= timedelta(hours=1):
+        raise ValueError("invalid maximum tick gap")
+    if any(not isfinite(x) or x <= 0 for x in (quantity, stop, tick_size, equity_usd, leverage)):
+        raise ValueError("invalid EURUSD contract or order")
+    if not isinstance(min_stop_ticks, int) or min_stop_ticks < 0:
+        raise ValueError("invalid stop distance")
+    step = Decimal(str(tick_size))
+    slip = Decimal(str(costs.slippage_pips_per_side)) * Decimal(str(costs.pip_size))
+    if slip % step or Decimal(str(stop)) % step:
+        raise ValueError("stop or slippage off tick grid")
+    last = None
+    for when, long_cost, short_cost in rollovers:
+        if not utc(when) or (last is not None and when <= last) or not all(map(isfinite, (long_cost, short_cost))):
+            raise ValueError("invalid rollover schedule")
+        last = when
+
+    def fill(tick, action, signal, reason):
+        # Keep Bid as gross P&L reference. Charge observed spread once on BUY.
+        price = Decimal(str(tick.ask if action == "BUY" else tick.bid))
+        price += slip if action == "BUY" else -slip
+        if price <= 0:
+            raise ValueError("non-positive execution")
+        return Fill(action, reason, signal, tick.at.isoformat(), tick.bid, float(price),
+                    quantity, _commission(float(price), quantity, costs))
+
+    previous = signal_close
+    entry = None
+    funding = 0.0
+    index = 0
+    long = side == "BUY"
+    for tick in ticks:
+        if not utc(tick.at) or tick.continuous is not True:
+            raise ValueError("unverified tick coverage")
+        elapsed = tick.at - previous
+        if elapsed < timedelta(0) or elapsed > max_gap or (entry and not elapsed):
+            raise ValueError("unordered ticks or unresolved gap")
+        previous = tick.at
+        if not 0 < tick.bid < tick.ask or not isfinite(tick.ask) or any(
+            Decimal(str(x)) % step for x in (tick.bid, tick.ask)
+        ):
+            raise ValueError("invalid Bid/Ask")
+        mark = tick.bid if long else tick.ask
+        distance = (Decimal(str(mark)) - Decimal(str(stop))) * (1 if long else -1)
+        if entry is None:
+            if tick.at >= signal_close + timedelta(hours=1) or distance <= 0 or distance < min_stop_ticks * step:
+                raise ValueError("expired entry or invalid stop")
+            rejection = _reject_quantity(quantity, tick.ask if long else tick.bid, rules)
+            if rejection:
+                raise ValueError(rejection)
+            entry = fill(tick, side, signal_close.isoformat(), "tick_entry")
+            while index < len(rollovers) and rollovers[index][0] <= tick.at:
+                index += 1
+            margin = quantity * entry.fill_price / leverage
+        while index < len(rollovers) and rollovers[index][0] <= tick.at:
+            funding += rollovers[index][1 if long else 2] * quantity / 100_000
+            index += 1
+        equity = equity_usd - entry.commission - funding + (mark - entry.fill_price) * quantity * (1 if long else -1)
+        if equity < margin:
+            raise ValueError("insufficient margin or unsupported margin event")
+        if distance <= 0 or tick.at >= exit_close:
+            closing = fill(tick, "SELL" if long else "BUY",
+                           None if distance <= 0 else exit_close.isoformat(),
+                           "tick_stop" if distance <= 0 else "tick_exit")
+            return _trade(entry, closing, financing_cost=funding)
+    raise ValueError("incomplete tick path")
 
 
 def _short_financing_cost(entry: Fill, end_time: datetime, annual_rate: float) -> float:

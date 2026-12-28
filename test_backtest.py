@@ -14,6 +14,8 @@ from backtest import (
     BASE_COSTS,
     CostModel,
     ForexCostModel,
+    ForexTick,
+    execute_eurusd_ticks,
     QuantityConstraints,
     _trade_distribution,
     SignalDecision,
@@ -106,6 +108,71 @@ def write_fixture_dataset(root: Path, rows, *, symbol="BTCUSDT", interval="1d", 
         "expected_archive_count": 1,
         "archives": [{"file": name, "sha256": digest}],
     }), encoding="utf-8")
+
+
+class EurusdTickTests(unittest.TestCase):
+    t = datetime(2020, 1, 8, 20, tzinfo=timezone.utc)
+
+    def quote(self, minute, bid, ask, continuous=True):
+        return ForexTick(self.t + timedelta(minutes=minute), bid, ask, continuous)
+
+    def execute(self, quotes, **changes):
+        args = dict(signal_close=self.t, exit_close=self.t + timedelta(hours=1),
+                    side="BUY", quantity=10000, stop=1.099, costs=ForexCostModel(0, .3, 3.5),
+                    rules=QuantityConstraints(1000, 1000), tick_size=.00001, min_stop_ticks=5,
+                    max_gap=timedelta(minutes=30), equity_usd=10000, leverage=10, rollovers=())
+        return execute_eurusd_ticks(quotes, **(args | changes))
+
+    def test_long_spread_once_and_rollover_boundary(self):
+        quotes = [self.quote(0, 1.1, 1.1002), self.quote(30, 1.101, 1.1015),
+                  self.quote(60, 1.102, 1.1024)]
+        trade = self.execute(quotes, rollovers=[(q.at, cost, 0) for q, cost in zip(quotes, (99, 3, 9))])
+        self.assertEqual((trade.entry.fill_price, trade.exit.fill_price), (1.10023, 1.10197))
+        self.assertAlmostEqual(trade.financing_cost, 1.2)
+        self.assertAlmostEqual(trade.net_pnl, 17.4 - .7 - 1.2)
+        self.assertEqual(trade.exit.reason, "tick_exit")
+
+    def test_short_ask_stop_with_credit(self):
+        quotes = [self.quote(1, 1.1, 1.1001), self.quote(2, 1.1008, 1.1013)]
+        trade = self.execute(quotes, side="SELL", stop=1.101, rollovers=[(quotes[1].at, 10, -2)])
+        self.assertEqual(trade.exit.reason, "tick_stop")
+        self.assertEqual(trade.exit.fill_price, 1.10133)
+        self.assertAlmostEqual(trade.net_pnl, -13.6 - .7 + .2)
+
+    def test_long_gaps_through_stop(self):
+        trade = self.execute([self.quote(0, 1.1, 1.1002), self.quote(1, 1.098, 1.0991)])
+        self.assertEqual(trade.exit.fill_price, 1.09797)
+        self.assertAlmostEqual(trade.net_pnl, -23.3)
+
+    def test_reject_invalid_coverage_or_contract(self):
+        first = self.quote(0, 1.1, 1.1002)
+        stop = self.quote(1, 1.098, 1.099)
+        for bad in (first, self.quote(-1, 1.1, 1.1002), self.quote(31, 1.098, 1.099),
+                    self.quote(1, 1.098, 1.099, False), self.quote(1, 1.098, 1.098),
+                    self.quote(1, 1.098, 1.097), self.quote(1, 1.098001, 1.099)):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.execute([first, bad, self.quote(2, 1.098, 1.099)])
+        for change in (dict(costs=ForexCostModel(1, .3, 3.5)), dict(quantity=1500),
+                       dict(stop=1.09999), dict(equity_usd=100), dict(stop=1.1001)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.execute([first, stop], **change)
+        with self.assertRaises(ValueError):
+            self.execute([first])
+
+    def test_short_exit_and_margin_mark_use_current_ask(self):
+        quotes = [self.quote(0, 1.1, 1.1001), self.quote(30, 1.1, 1.1008),
+                  self.quote(60, 1.099, 1.0994)]
+        trade = self.execute(quotes, side="SELL", stop=1.101)
+        self.assertAlmostEqual(trade.net_pnl, 5.4 - .7)
+        with self.assertRaisesRegex(ValueError, "margin"):
+            self.execute(quotes, side="SELL", stop=1.101, equity_usd=1105)
+
+    def test_missing_entry_and_unordered_rollovers(self):
+        quotes = [self.quote(0, 1.1, 1.1001, False), self.quote(1, 1.098, 1.099)]
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            self.execute(quotes)
+        with self.assertRaisesRegex(ValueError, "rollover"):
+            self.execute(quotes, rollovers=[(self.t, 1, 1)] * 2)
 
 
 class BacktestTests(unittest.TestCase):
