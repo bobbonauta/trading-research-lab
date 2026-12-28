@@ -890,10 +890,21 @@ TRL-023 CONCLUSA, EXP-024 SCARTATA. Protocollo 8b45cb5, codice a6629f8. 94 test 
 
 Filtro base −0,4087%, media −0,888 USD contro −0,355 della baseline, peggiore −6,45 USD, 45,93 ore esposte, 1 stop. Netto mensile da aprile −9,41/−6,21/−0,04/−0,97/−14,56/−9,68 USD. Stress −0,6401%. Risparmio costi base 41,91 USD a fronte di 39,13 USD di lordo sacrificato. Superati numerosità, DD e confronto assoluto. Falliti netto e PF in entrambi gli scenari. Nessuna validazione ottobre–dicembre, nessuna ottimizzazione, pubblicazione o operazione su conto.
 
-### TRL-024 — EXP-025, Codex, 2026-12-28, da 584c7cd, IN TEST
+### TRL-024 — EXP-025, Codex, 2026-12-28, da 584c7cd, CONCLUSA — SCARTATA
 
 Un tentativo esplorativo. EURUSD demo TRL-021. Continuazione dopo compressione locale ed espansione confermata, vulnerabile a false rotture e spread. Diversamente da EXP-009, segnale su M15, uscita su tick. Riutilizzare EXP-024 per dati, controllo 08–14 (inclusa esclusione di close H1 ambiguo), finestra esecutiva 14–15 nominale server, date, capitale, baseline di costo e soglie. Sviluppo aprile–settembre 2026 già esplorato, digest verificato. Solo dopo ammissione e commit, validazione ottobre–24 dicembre 2026. Nessun altro periodo. Nessuna conversione a ora civile.
 
 Alle 14 usare nove barre Bid M15 chiuse da 11:45. La media delle ampiezze high-low delle quattro barre prima della nona deve essere inferiore alla media delle prime quattro. La nona deve avere ampiezza superiore alla media delle quattro compresse, chiudere sopra il massimo delle quattro per BUY o sotto il minimo per SELL. Segnale nullo se compressione di ampiezza media zero. Nessun ingresso oltre 0,3 pip di spread al primo tick, o se stop già superato. Parità ms ai lati peggiori, zero ammesso in ipotesi Raw. Un trade al massimo. Distanza D = 1,5 volte ampiezza media compressa arrotondata in alto al punto, minimo 5 pip. Stop iniziale a D dal close di conferma. Dopo ogni tick valido, stringere lo stop a D dal migliore prezzo di liquidazione osservato da ingresso, efficace dal tick successivo, mai allentare. Uscita a stop o primo tick dalle 15. Baseline identica con stop iniziale fisso senza trailing. Size EXP-024 sostituendo il termine di volatilità con D, budget 10 USD inclusi costi stress, 1000–5000 EUR passo 1000, astensione sotto minimo. Gap possono eccedere il budget.
 
 10000 USD per fase, leva 30, spread Bid/Ask osservato, slippage 0,3/0,6 pip e commissione 3,50/7 USD per 100k per lato, niente overnight. Gate per fase sia base sia stress: contabilità verificata, almeno 30 operazioni, netto positivo e superiore alla baseline, PF >1, DD tick <2%. Nessuna ottimizzazione. Scarto e STOP se fallisce. Nessun trading o push.
+
+TRL-024 CONCLUSA, EXP-025 SCARTATA. Protocollo 6b90fa6, codice 710ffeb. 97 test superati. trl022.replay(mesi, breakout=True) su array mensili TRL-021 aprile–settembre 2026 con digest sviluppo di EXP-023 confermato. Log locale tmp/TRL-024-dev.json SHA-256 1b9e9b4d2318b37ac15eb83ce439962412bca2aa09f5fe1ca1e6d4bb6acd8f30. Su 131 giorni, 7 esclusi per storia, 99 senza segnale, 25 ingressi (13 long, 12 short). Stesse date, lati, quantità e distanze iniziali in tutti gli scenari. Dimensionamento sempre al tetto di 5000 EUR, nessuna evidenza di efficacia della variazione di size. Contabilità riconciliata.
+
+| Backtest sviluppo | Lordo USD | Costi USD | Netto USD | PF | DD tick | Stop |
+|---|---:|---:|---:|---:|---:|---:|
+| Mobile | −11,10 | 17,20 | −28,30 | 0,465 | 0,478% | 21 |
+| Fisso | −27,40 | 17,50 | −44,90 | 0,357 | 0,590% | 15 |
+| Mobile stress | −11,10 | 33,45 | −44,55 | 0,317 | 0,608% | 21 |
+| Fisso stress | −27,40 | 33,75 | −61,15 | 0,256 | 0,735% | 15 |
+
+6 vincenti su 25 per scenario. Mobile base −0,283%, media −1,132 USD, peggiore −6,15 USD, esposizione 14,78 ore contro 19,33 fisse. Mobile migliore in 18 confronti base su 25, differenza aggregata +16,60 USD. Stress mobile −0,4455%. Superati DD e confronto relativo, falliti numerosità, netto e PF. Nessuna validazione economica ottobre–dicembre, nessuna variante aggiunta, nessun ordine o push.
