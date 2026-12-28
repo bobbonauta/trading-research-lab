@@ -630,6 +630,11 @@ class ForexTick:
         return cls(at, exact(bid), exact(ask), continuous)
 
 
+def quote_to_usd(pnl, bid, ask, usd_base):
+    """JPY profit buys USD at Ask, JPY liability sells USD at Bid."""
+    return pnl / (ask if pnl > 0 else bid) if usd_base else pnl
+
+
 def execute_eurusd_ticks(
     ticks: Sequence[ForexTick], *, signal_close: datetime, exit_close: datetime,
     side: Side, quantity: float, stop: float, costs: ForexCostModel,
@@ -638,8 +643,9 @@ def execute_eurusd_ticks(
     rollovers: Sequence[tuple[datetime, float, float]],
     zero_spread_confirmed: bool = False,
     trailing_ticks: int | None = None,
+    usd_base: bool = False,
 ) -> Trade:
-    """Price one isolated H1 instruction in a verified continuous UTC session.
+    """Price one H1 instruction in underlying units, USD quote or USD base.
 
     Start at the close boundary (first eligible tick), never skip bad quotes.
     Rollover rows give signed USD costs per 100k EUR long/short, including
@@ -651,6 +657,8 @@ def execute_eurusd_ticks(
 
     if side not in ("BUY", "SELL") or costs.spread_total_pips != 0:
         raise ValueError("use BUY/SELL and zero synthetic spread with observed quotes")
+    if usd_base and rollovers:
+        raise ValueError("USD-base intraday only")
     if any(not utc(t) or t.minute or t.second or t.microsecond for t in (signal_close, exit_close)) or exit_close <= signal_close:
         raise ValueError("require ordered UTC H1 boundaries")
     if not timedelta(0) < max_gap <= timedelta(hours=1):
@@ -709,17 +717,24 @@ def execute_eurusd_ticks(
             entry = fill(tick, side, signal_close.isoformat(), "tick_entry")
             while index < len(rollovers) and rollovers[index][0] <= tick.at:
                 index += 1
-            margin = quantity * entry.fill_price / leverage
+            margin = quantity * (1 if usd_base else entry.fill_price) / leverage
         while index < len(rollovers) and rollovers[index][0] <= tick.at:
             funding += rollovers[index][1 if long else 2] * quantity / 100_000
             index += 1
-        equity = equity_usd - entry.commission - funding + (mark - entry.fill_price) * quantity * (1 if long else -1)
+        unrealized = (mark - entry.fill_price) * quantity * (1 if long else -1)
+        equity = equity_usd - entry.commission - funding + quote_to_usd(unrealized, tick.bid, tick.ask, usd_base)
         if equity < margin:
             raise ValueError("insufficient margin or unsupported margin event")
         if distance <= 0 or tick.at >= exit_close:
             closing = fill(tick, "SELL" if long else "BUY",
                            None if distance <= 0 else exit_close.isoformat(),
                            "tick_stop" if distance <= 0 else "tick_exit")
+            if usd_base:
+                def converted(price_delta):
+                    return quote_to_usd(price_delta * quantity * (1 if long else -1), tick.bid, tick.ask, True)
+                gross = converted(closing.reference_price - entry.reference_price)
+                net = converted(closing.fill_price - entry.fill_price) - entry.commission - closing.commission
+                return Trade(entry, closing, gross, gross-net, net, net/(quantity+entry.commission))
             return _trade(entry, closing, financing_cost=funding)
         if trailing_ticks is not None:
             candidate = Decimal(str(mark)) + (-1 if long else 1) * step * trailing_ticks
