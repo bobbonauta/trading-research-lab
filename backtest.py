@@ -3837,6 +3837,27 @@ def _run_adaptive_validation(
         })
         return output
 
+    if (
+        selected != [{"experiment_id": experiment_id, "config_id": config_id}]
+        or development.get("config_id") != config_id
+        or development.get("parameters") != parameters
+        or development.get("instrument") != instrument
+        or development.get("timeframe") != "1d UTC"
+        or development.get("initial_capital_usdt") != initial_capital
+        or development.get("cost_scenarios_bps") != {
+            name: asdict(model) for name, model in EXP013_COSTS.items()
+        }
+        or development.get("windows") != {
+            name: [start.isoformat(), end.isoformat()]
+            for name, (start, end) in EXP013_WINDOWS.items()
+        }
+    ):
+        raise ValueError("adaptive selection does not match frozen protocol")
+    stage = development["development"]
+    decision = _exp013_economic_gates(stage["cost_scenarios"], stage["benchmarks"])
+    if decision != stage.get("economic_decision") or decision["classification"] != "CANDIDATE_PRELIMINARY":
+        raise ValueError("adaptive development gates did not pass consistently")
+
     root = Path(dataset_dir)
     dev_start, dev_end = EXP013_WINDOWS["development"]
     val_start, val_end = EXP013_WINDOWS["validation"]

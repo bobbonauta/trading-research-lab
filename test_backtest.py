@@ -896,6 +896,19 @@ class BacktestTests(unittest.TestCase):
         self.assertIsNotNone(timed_exit)
         self.assertEqual(timed_exit.reason, "exp015_trend_time_exit")
 
+    def test_adaptive_validation_rejects_foreign_selection_before_data_access(self):
+        from backtest import run_exp016_validation
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "development.json"
+            path.write_text(json.dumps({
+                "order": "EXP-016", "phase": "development",
+                "development": {"selected_for_validation": [
+                    {"experiment_id": "EXP-017", "config_id": "VOL_EXPANSION_ER5_ETH"}
+                ]},
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "selection does not match"):
+                run_exp016_validation(Path(directory) / "missing", path)
+
     def test_exp016_volatility_breakout_requires_range_expansion(self):
         parameters = {
             "regime_period": 5, "ema_fast_period": 5, "ema_slow_period": 20,
