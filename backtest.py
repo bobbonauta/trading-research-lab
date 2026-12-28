@@ -644,6 +644,7 @@ def execute_eurusd_ticks(
     zero_spread_confirmed: bool = False,
     trailing_ticks: int | None = None,
     usd_base: bool = False,
+    decision_minutes: int = 60,
 ) -> Trade:
     """Price one H1 instruction in underlying units, USD quote or USD base.
 
@@ -659,8 +660,8 @@ def execute_eurusd_ticks(
         raise ValueError("use BUY/SELL and zero synthetic spread with observed quotes")
     if usd_base and rollovers:
         raise ValueError("USD-base intraday only")
-    if any(not utc(t) or t.minute or t.second or t.microsecond for t in (signal_close, exit_close)) or exit_close <= signal_close:
-        raise ValueError("require ordered UTC H1 boundaries")
+    if decision_minutes not in (5,60) or any(not utc(t) or t.minute % decision_minutes or t.second or t.microsecond for t in (signal_close, exit_close)) or exit_close <= signal_close:
+        raise ValueError("require ordered decision boundaries")
     if not timedelta(0) < max_gap <= timedelta(hours=1):
         raise ValueError("invalid maximum tick gap")
     if any(not isfinite(x) or x <= 0 for x in (quantity, stop, tick_size, equity_usd, leverage)):
