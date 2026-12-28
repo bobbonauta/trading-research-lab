@@ -4042,12 +4042,21 @@ def exp018(history, in_position, bars_held):
     return None
 
 
-def run_trl011(root, development=None):
+def exp019(history, in_position, bars_held):
+    if not in_position and (
+        len(history) < 200 or history[-1].close <= fmean(b.close for b in history[-200:])
+    ):
+        return None
+    return exp018(history, in_position, bars_held)
+
+
+def run_trl011(root, development=None, *, regime=False):
     root = Path(root)
     years = range(2019, 2022)
     if development is not None:
-        if _sha256_file(Path(development)).upper() != "1AF001BF7B57C5BC4F6616BC80B7C140AC0852DBC5C2051AE958C6EA803D9726":
-            raise ValueError("unapproved TRL-011 selection")
+        approved = None if regime else "1AF001BF7B57C5BC4F6616BC80B7C140AC0852DBC5C2051AE958C6EA803D9726"
+        if _sha256_file(Path(development)).upper() != approved:
+            raise ValueError("unapproved development selection")
         prior = json.loads(Path(development).read_text())
         if not prior["selected"] or prior["manifest"] != _sha256_file(root / "download_manifest.json") or prior["filters"] != _sha256_file(root / "exchange_filters_snapshot.json"):
             raise ValueError("inconsistent TRL-011 inputs")
@@ -4065,7 +4074,7 @@ def run_trl011(root, development=None):
             history = tuple(b for b in data.bars if b.session < start.isoformat())
             bars = tuple(b for b in data.bars if b.session.startswith(str(year)))
             args = dict(initial_capital=10000, costs=costs, constraints=rules)
-            result = run_backtest(bars, **args, signal_history=history, signal_policy=exp018)
+            result = run_backtest(bars, **args, signal_history=history, signal_policy=exp019 if regime else exp018)
             benchmark = run_buy_and_hold(bars, **args)
             row = annual[year] = {}
             for label, run in (("strategy", result), ("benchmark", benchmark)):
@@ -4083,6 +4092,22 @@ def run_trl011(root, development=None):
         out["scenarios"][name] = dict(annual=annual, costs=asdict(costs), count=len(pnl),
             net=fsum(pnl), excluding_best=residual, pf=pf, positive=positive, risk=risk,
             passed=len(pnl)>=30 and residual>0 and pf is not None and pf>1 and positive*2>len(years) and risk)
+    if regime:
+        phase = "development" if development is None else "validation"
+        baseline = root / f"TRL-011-{phase}.json"
+        expected = ("1AF001BF7B57C5BC4F6616BC80B7C140AC0852DBC5C2051AE958C6EA803D9726"
+                    if development is None else "25B95D94BA266D737E2B42990EF74E0241DC471F36F1DEEBABA149B92DAD27C9")
+        if _sha256_file(baseline).upper() != expected:
+            raise ValueError("unexpected EXP-018 baseline")
+        reference = json.loads(baseline.read_text())
+        if any(out[k] != reference[k] for k in ("filters", "manifest")):
+            raise ValueError("inconsistent baseline inputs")
+        out.update(experiment="EXP-019", phase=phase, baseline_sha256=expected)
+        for name, scenario in out["scenarios"].items():
+            def worst(record):
+                return min(row["strategy"]["net_return_pct"] for row in record["annual"].values())
+            scenario["worst_delta_pp"] = worst(scenario) - worst(reference["scenarios"][name])
+            scenario["passed"] &= scenario["worst_delta_pp"] >= 0
     out["selected"] = all(s["passed"] for s in out["scenarios"].values())
     return out
 
@@ -4091,14 +4116,14 @@ def main():
     parser = argparse.ArgumentParser(description="Run deterministic research with the existing engine.")
     parser.add_argument("--dataset-dir", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--experiment", choices=("EXP-001", "EXP-013", "EXP-014", "EXP-015", "EXP-016", "EXP-017", "TRL-003", "TRL-004", "TRL-005", "TRL-008-F", "TRL-009", "TRL-011"), default="EXP-001")
+    parser.add_argument("--experiment", choices=("EXP-001", "EXP-013", "EXP-014", "EXP-015", "EXP-016", "EXP-017", "TRL-003", "TRL-004", "TRL-005", "TRL-008-F", "TRL-009", "TRL-011", "TRL-012"), default="EXP-001")
     parser.add_argument("--phase", choices=("development", "validation", "complete"), default="development")
     parser.add_argument("--development-results")
     args = parser.parse_args()
-    if args.experiment == "TRL-011":
+    if args.experiment in ("TRL-011", "TRL-012"):
         if args.phase == "complete" or (args.phase == "validation") != bool(args.development_results) or Path(args.output).exists():
-            parser.error("TRL-011 requires separate phases and a new output file")
-        result = run_trl011(args.dataset_dir, args.development_results)
+            parser.error("annual runs require separate phases and a new output file")
+        result = run_trl011(args.dataset_dir, args.development_results, regime=args.experiment == "TRL-012")
     elif args.experiment == "EXP-001":
         if args.phase != "development" or args.development_results:
             parser.error("--phase and --development-results apply only to TRL-005")

@@ -896,6 +896,16 @@ class BacktestTests(unittest.TestCase):
         self.assertIsNotNone(timed_exit)
         self.assertEqual(timed_exit.reason, "exp015_trend_time_exit")
 
+    def test_exp019_filters_entries_only(self):
+        from backtest import exp018, exp019
+        low = make_bars([150]*180 + [100]*19 + [110])
+        high = make_bars([100]*199 + [110])
+        self.assertIsNotNone(exp018(low, False, 0))
+        self.assertIsNone(exp019(low, False, 0))
+        self.assertIsNone(exp019(high[1:], False, 0))
+        self.assertEqual(exp019(high, False, 0), exp018(high, False, 0))
+        self.assertEqual(exp019(low, True, 5).action, "SELL")
+
     def test_exp018_size_and_exit(self):
         from backtest import exp018
         bars = make_bars([100]*14 + [110, 110, 110, 110, 110])
