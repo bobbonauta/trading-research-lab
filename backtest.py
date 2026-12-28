@@ -1790,7 +1790,9 @@ STRESS_COSTS = CostModel(20, 4, 6)
 def run_exp001(dataset_dir: str | Path, *, initial_capital: float = 10_000.0) -> dict:
     root = Path(dataset_dir)
     data = load_binance_vision_klines(root)
-    constraints = load_binance_quantity_constraints(root / "exchange_filters_snapshot.json")
+    constraints = load_binance_quantity_constraints(
+        root / "exchange_filters_snapshot.json", symbol=symbol,
+    )
     scenarios = {"base": BASE_COSTS, "stress_double_all_costs": STRESS_COSTS}
     output = {
         "experiment_id": "EXP-001",
@@ -1922,7 +1924,9 @@ def run_trl003(dataset_dir: str | Path, *, initial_capital: float = 10_000.0) ->
     loaded = load_binance_vision_klines(
         root, start_session=date(2018, 1, 1), end_session=date(2023, 12, 31)
     )
-    constraints = load_binance_quantity_constraints(root / "exchange_filters_snapshot.json")
+    constraints = load_binance_quantity_constraints(
+        root / "exchange_filters_snapshot.json", symbol=symbol,
+    )
     all_bars = loaded.bars
     dev_start, dev_end = EXP003_WINDOWS["development"]
     val_start, val_end = EXP003_WINDOWS["validation"]
@@ -3670,7 +3674,9 @@ def _run_adaptive_development(
     loaded = load_binance_vision_klines(
         root, start_session=dev_start, end_session=dev_end, symbol=symbol,
     )
-    constraints = load_binance_quantity_constraints(root / "exchange_filters_snapshot.json")
+    constraints = load_binance_quantity_constraints(
+        root / "exchange_filters_snapshot.json", symbol=symbol,
+    )
     dev_bars = loaded.bars
     if len(dev_bars) != 1461:
         raise ValueError(f"{experiment_id} development window does not match the frozen daily calendar")
@@ -3841,7 +3847,9 @@ def _run_adaptive_validation(
     loaded = load_binance_vision_klines(
         root, start_session=dev_start, end_session=val_end, symbol=symbol,
     )
-    constraints = load_binance_quantity_constraints(root / "exchange_filters_snapshot.json")
+    constraints = load_binance_quantity_constraints(
+        root / "exchange_filters_snapshot.json", symbol=symbol,
+    )
     dev_bars = tuple(bar for bar in loaded.bars if dev_start.isoformat() <= bar.session <= dev_end.isoformat())
     val_bars = tuple(bar for bar in loaded.bars if val_start.isoformat() <= bar.session <= val_end.isoformat())
     if len(dev_bars) != 1461 or len(val_bars) != 730:
