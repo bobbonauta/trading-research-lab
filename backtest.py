@@ -21,7 +21,7 @@ from histdata import aggregate_histdata_m1, load_histdata_m1_year_from_zip
 FAST_PERIOD = 20
 SLOW_PERIOD = 100
 Side = Literal["BUY", "SELL"]
-Reason = Literal["sma_cross", "end_of_test", "benchmark", "data_gap_liquidation", "exp002_channel_breakout", "exp002_channel_exit", "exp003_rsi_entry", "exp003_rsi_exit", "exp003_time_stop", "exp004_volatility_shock", "exp004_time_stop", "exp005_compression_breakout", "exp005_trailing_exit", "exp005_time_stop", "exp006_capitulation_entry", "exp006_reversion_exit", "exp006_time_stop", "exp007_channel_breakout", "exp007_channel_exit", "exp007_time_stop", "exp008_rsi_entry", "exp008_rsi_exit", "exp008_time_stop", "exp009_compression_breakout", "exp009_channel_exit", "exp009_time_stop", "exp010_long_strong", "exp010_long_weak", "exp010_short_strong", "exp010_short_weak", "exp010_opposite_signal_exit", "exp010_stop_loss", "exp010_take_profit", "exp010_time_exit", "exp011_london_breakout", "exp011_ny_breakout", "exp011_time_exit", "exp011_stop_loss", "exp012_shock_reversal", "exp012_stop_loss", "exp012_midpoint_target", "exp012_time_exit", "exp013_trend_breakout", "exp013_trend_exit", "exp013_trend_time_exit", "exp013_mean_reversion_entry", "exp013_mean_reversion_exit", "exp013_mean_reversion_time_exit", "exp014_trend_breakout", "exp014_trend_exit", "exp014_trend_time_exit", "exp015_trend_breakout", "exp015_trend_exit", "exp015_trend_time_exit", "exp016_volatility_breakout", "exp016_trend_exit", "exp016_time_exit", "exp017_volatility_breakout", "exp017_trend_exit", "exp017_time_exit", "margin_liquidation", "trl009_static_benchmark"]
+Reason = Literal["sma_cross", "end_of_test", "benchmark", "data_gap_liquidation", "exp002_channel_breakout", "exp002_channel_exit", "exp003_rsi_entry", "exp003_rsi_exit", "exp003_time_stop", "exp004_volatility_shock", "exp004_time_stop", "exp005_compression_breakout", "exp005_trailing_exit", "exp005_time_stop", "exp006_capitulation_entry", "exp006_reversion_exit", "exp006_time_stop", "exp007_channel_breakout", "exp007_channel_exit", "exp007_time_stop", "exp008_rsi_entry", "exp008_rsi_exit", "exp008_time_stop", "exp009_compression_breakout", "exp009_channel_exit", "exp009_time_stop", "exp010_long_strong", "exp010_long_weak", "exp010_short_strong", "exp010_short_weak", "exp010_opposite_signal_exit", "exp010_stop_loss", "exp010_take_profit", "exp010_time_exit", "exp011_london_breakout", "exp011_ny_breakout", "exp011_time_exit", "exp011_stop_loss", "exp012_shock_reversal", "exp012_stop_loss", "exp012_midpoint_target", "exp012_time_exit", "exp013_trend_breakout", "exp013_trend_exit", "exp013_trend_time_exit", "exp013_mean_reversion_entry", "exp013_mean_reversion_exit", "exp013_mean_reversion_time_exit", "exp014_trend_breakout", "exp014_trend_exit", "exp014_trend_time_exit", "exp015_trend_breakout", "exp015_trend_exit", "exp015_trend_time_exit", "exp016_volatility_breakout", "exp016_trend_exit", "exp016_time_exit", "exp017_volatility_breakout", "exp017_trend_exit", "exp017_time_exit", "margin_liquidation", "trl009_static_benchmark", "exp018_momentum", "exp018_exit"]
 DecisionAction = Literal["BUY", "SELL", "EXIT", "HOLD"]
 TIMESTAMP_SWITCH_DATE = date(2025, 1, 1)
 DEFAULT_START = date(2018, 1, 1)
@@ -111,6 +111,7 @@ class SignalDecision:
     trailing_atr_multiple: float | None = None
     stop_reason: Reason | None = None
     target_reason: Reason | None = None
+    cash_fraction: float = 1.0
 
 
 SignalPolicy = Callable[[Sequence[Bar], bool | Side | None, int], SignalDecision | None]
@@ -735,7 +736,9 @@ def run_backtest(
             if side != "BUY":
                 rejected.append(RejectedOrder(side, decision.reason, signal, bar.session, "short_not_enabled"))
                 return
-            fill, detail = _buy(cash, reference, bar.session, signal, decision.reason, costs, constraints)
+            if not 0 < decision.cash_fraction <= 1:
+                raise ValueError("invalid cash fraction")
+            fill, detail = _buy(cash * decision.cash_fraction, reference, bar.session, signal, decision.reason, costs, constraints)
             quantity = fill.quantity if fill is not None else 0.0
         else:
             equity = _marked_equity(cash, 0.0, reference, costs)
@@ -4024,15 +4027,72 @@ def run_exp017_validation(
     )
 
 
+def exp018(history, in_position, bars_held):
+    if len(history) < 15:
+        return None
+    atr = fmean(_true_range_at(history, i) for i in range(len(history)-14, len(history)))
+    close = history[-1].close
+    move = close - history[-4].close
+    if in_position:
+        peak = max(b.close for b in history[-bars_held:])
+        if bars_held >= 5 or move <= 0 or close <= peak - 2 * atr:
+            return SignalDecision("SELL", "exp018_exit")
+    elif atr > 0 and move > atr:
+        return SignalDecision("BUY", "exp018_momentum", cash_fraction=min(.5, .005 * close / atr))
+    return None
+
+
+def run_trl011(root):
+    root = Path(root)
+    years = range(2019, 2022)
+    data = load_binance_vision_klines(root, start_session=date(2018,1,1), end_session=date(years[-1],12,31))
+    snapshot = root / "exchange_filters_snapshot.json"
+    rules = load_binance_quantity_constraints(snapshot)
+    out = dict(engine=_sha256_file(Path(__file__)), manifest=data.manifest_sha256,
+               filters=_sha256_file(snapshot), scenarios={})
+    for name, costs in EXP013_COSTS.items():
+        annual = {}
+        pnl = []
+        for year in years:
+            start, end = date(year,1,1), date(year,12,31)
+            history = tuple(b for b in data.bars if b.session < start.isoformat())
+            bars = tuple(b for b in data.bars if b.session.startswith(str(year)))
+            args = dict(initial_capital=10000, costs=costs, constraints=rules)
+            result = run_backtest(bars, **args, signal_history=history, signal_policy=exp018)
+            benchmark = run_buy_and_hold(bars, **args)
+            row = annual[year] = {}
+            for label, run in (("strategy", result), ("benchmark", benchmark)):
+                if not _cash_accounting_reconciliation(run)["passed"] or run.rejected_orders:
+                    raise ArithmeticError((year, name, label))
+                row[label] = asdict(compute_window_metrics(run, start_session=start, end_session=end))
+            row["trades"] = [asdict(t) for t in result.trades]
+            pnl.extend(t.net_pnl for t in result.trades)
+        losses = -fsum(v for v in pnl if v < 0)
+        pf = fsum(v for v in pnl if v > 0) / losses if losses else None
+        positive = sum(r["strategy"]["net_return_pct"] > 0 for r in annual.values())
+        risk = all(r["strategy"]["max_drawdown_pct"] < min(25, r["benchmark"]["max_drawdown_pct"])
+                   for r in annual.values())
+        residual = fsum(pnl) - max(pnl, default=0)
+        out["scenarios"][name] = dict(annual=annual, costs=asdict(costs), count=len(pnl),
+            net=fsum(pnl), excluding_best=residual, pf=pf, positive=positive, risk=risk,
+            passed=len(pnl)>=30 and residual>0 and pf is not None and pf>1 and positive*2>len(years) and risk)
+    out["selected"] = all(s["passed"] for s in out["scenarios"].values())
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description="Run deterministic research with the existing engine.")
     parser.add_argument("--dataset-dir", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--experiment", choices=("EXP-001", "EXP-013", "EXP-014", "EXP-015", "EXP-016", "EXP-017", "TRL-003", "TRL-004", "TRL-005", "TRL-008-F", "TRL-009"), default="EXP-001")
+    parser.add_argument("--experiment", choices=("EXP-001", "EXP-013", "EXP-014", "EXP-015", "EXP-016", "EXP-017", "TRL-003", "TRL-004", "TRL-005", "TRL-008-F", "TRL-009", "TRL-011"), default="EXP-001")
     parser.add_argument("--phase", choices=("development", "validation", "complete"), default="development")
     parser.add_argument("--development-results")
     args = parser.parse_args()
-    if args.experiment == "EXP-001":
+    if args.experiment == "TRL-011":
+        if args.phase != "development" or args.development_results or Path(args.output).exists():
+            parser.error("TRL-011 requires development and a new output file")
+        result = run_trl011(args.dataset_dir)
+    elif args.experiment == "EXP-001":
         if args.phase != "development" or args.development_results:
             parser.error("--phase and --development-results apply only to TRL-005")
         result = run_exp001(args.dataset_dir)

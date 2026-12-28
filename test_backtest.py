@@ -896,6 +896,20 @@ class BacktestTests(unittest.TestCase):
         self.assertIsNotNone(timed_exit)
         self.assertEqual(timed_exit.reason, "exp015_trend_time_exit")
 
+    def test_exp018_size_and_exit(self):
+        from backtest import exp018
+        bars = make_bars([100]*14 + [110, 110, 110, 110, 110])
+        self.assertIsNone(exp018(bars[:14], False, 0))
+        fraction = exp018(bars[:15], False, 0).cash_fraction
+        self.assertAlmostEqual(fraction, .55 / ((13*2+11)/14))
+        result = run_backtest(bars, initial_capital=10000, costs=BASE_COSTS,
+                              constraints=BTC_LIKE, signal_policy=exp018)
+        buy, sell = result.fills
+        self.assertEqual(buy.fill_session, bars[15].session)
+        self.assertLessEqual(buy.fill_price*buy.quantity+buy.commission, 10000*fraction)
+        self.assertEqual(sell.reason, "exp018_exit")
+        self.assertAlmostEqual(exp018(make_bars([100]*14+[150]), False, 0).cash_fraction, .75/(77/14))
+
     def test_adaptive_validation_rejects_foreign_selection_before_data_access(self):
         from backtest import run_exp016_validation
         with tempfile.TemporaryDirectory() as directory:
