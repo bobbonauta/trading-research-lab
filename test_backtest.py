@@ -896,6 +896,29 @@ class BacktestTests(unittest.TestCase):
         self.assertIsNotNone(timed_exit)
         self.assertEqual(timed_exit.reason, "exp015_trend_time_exit")
 
+    def test_exp016_volatility_breakout_requires_range_expansion(self):
+        parameters = {
+            "regime_period": 5, "ema_fast_period": 5, "ema_slow_period": 20,
+            "trend_threshold": 0.35, "breakout_lookback": 5,
+            "trend_exit_lookback": 3, "trend_max_hold": 10,
+            "volatility_period": 20, "volatility_multiple": 1.0,
+        }
+        policy = make_exp_strategy_policy("EXP-016", parameters)
+        quiet = make_bars([100.0 + 0.1 * index for index in range(60)])
+        quiet.append(Bar("2020-03-01", 107.0, 107.8, 106.8, 107.5))
+        self.assertIsNone(policy(quiet, False, 0))
+        expanded = make_bars([100.0 + 0.1 * index for index in range(60)] + [120.0])
+        decision = policy(expanded, False, 0)
+        self.assertIsNotNone(decision)
+        self.assertEqual(decision.reason, "exp016_volatility_breakout")
+
+        exit_decision = policy(make_bars([100.0] * 60 + [90.0]), True, 1)
+        self.assertIsNotNone(exit_decision)
+        self.assertEqual(exit_decision.reason, "exp016_trend_exit")
+        timed_exit = policy(expanded, True, 10)
+        self.assertIsNotNone(timed_exit)
+        self.assertEqual(timed_exit.reason, "exp016_time_exit")
+
     def test_cash_accounting_reconciliation_accepts_a_funded_long_trade(self):
         bars = make_bars([100.0, 101.0, 102.0])
 
