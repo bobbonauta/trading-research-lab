@@ -869,7 +869,7 @@ TRL-022 CONCLUSA — EXP-023 SCARTATA. Protocollo 0f48c89, codice ffd6928, 92 te
 
 Adattiva base −0,2623%, media −0,213 USD per operazione, peggiore −2,15 USD, 2 stop, 122,59 ore esposte. Stress −0,4222%. Nei 56 giorni direzionali entrambe −8,89 USD base. Nei 67 restanti inversione −17,34 contro −2,59 USD. Superate numerosità e soglia DD. Falliti netto, PF e confronto in entrambi gli scenari. Nessuna validazione economica ottobre–dicembre, nessuna modifica dei parametri o promozione. Nessun push.
 
-### TRL-023 — EXP-024, Codex, 2026-12-28, da edeac1b, IN TEST
+### TRL-023 — EXP-024, Codex, 2026-12-28, da edeac1b, CONCLUSA — SCARTATA
 
 Un tentativo. Ipotesi: la continuazione del movimento mattutino può coprire i costi se la direzione è coerente, la volatilità sufficiente e lo spread contenuto. Rischi: esaurimento del movimento, selezione su sviluppo già esplorato, pochi segnali. Stessi dati e convenzioni di EXP-023, orologio nominale server EURUSD H1, finestra 08–14, ingresso al primo millisecondo dalle 14, uscita dalle 15 o stop a 20 pip dalla chiusura segnale. Simultaneità al peggior lato, controlli qualità invariati. Aprile–settembre 2026 sviluppo, digest riconfermato. Solo se ammessa, ottobre–24 dicembre validazione con capitale ripristinato. Nessun altro periodo.
 
@@ -878,3 +878,14 @@ Seguire sempre il segno del movimento fra primo e ultimo dei sei close H1. Nessu
 10000 USD, leva 30. Quantità comune intera in migliaia di EUR, minimo 1 massimo 5. Dividere 10 USD per il costo di rischio per 1000 EUR, arrotondare in basso e astenersi se sotto minimo. Costo di rischio = 0,10 USD per pip per (massimo tra distanza dal lato eseguibile allo stop in pip e due volte volatilità oraria in pip, più 2,6 pip per slippage e commissioni stress). Gap possono superare il budget. Costi EXP-023 per lato: spread osservato conteggiato una volta per round trip, slippage 0,3/0,6 pip e commissione 3,50/7 USD per 100k base/stress, niente overnight. Ipotesi Raw, nessuna attestazione di eseguibilità live.
 
 Gate invariati per fase: sia base sia stress >=30 operazioni filtrate, netto positivo, PF >1, DD tick <2%, netto superiore alla baseline, contabilità riconciliata. Fallimento comporta scarto e STOP. Commit prima dei rendimenti e prima di eventuale validazione. Nessun ordine demo o reale, nessun push.
+
+TRL-023 CONCLUSA, EXP-024 SCARTATA. Protocollo 8b45cb5, codice a6629f8. 94 test superati. trl022.replay(mesi, filtered=True) aprile–settembre 2026, input mensili con digest identico a EXP-023. Log locale tmp/TRL-023-dev.json SHA-256 f0e6c1582279cf8a0ba33ed009b6d3290e6adb6994ead396e9cc826e39c9a1b1. Su 131 giorni, 7 esclusi per storia e 1 per movimento nullo. Dei 123 rimanenti, 67 esclusi per direzione e altri 10 per volatilità. Nessuna ulteriore esclusione per spread. 46 operazioni in comune identiche nei dati di trade, esclusi picco e DD dipendenti dal percorso. Quantità EUR 4000/3000/2000 per 41/4/1 operazioni. Contabilità riconciliata.
+
+| Backtest sviluppo | N | Lordo USD | Costi USD | Netto USD | PF | DD tick | Vincenti |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Filtro | 46 | −16,14 | 24,73 | −40,87 | 0,479 | 0,511% | 15 |
+| Baseline | 123 | 22,99 | 66,64 | −43,65 | 0,745 | 0,519% | 51 |
+| Filtro stress | 46 | −16,14 | 47,87 | −64,01 | 0,324 | 0,728% | 14 |
+| Baseline stress | 123 | 22,99 | 129,17 | −106,18 | 0,495 | 1,095% | 45 |
+
+Filtro base −0,4087%, media −0,888 USD contro −0,355 della baseline, peggiore −6,45 USD, 45,93 ore esposte, 1 stop. Netto mensile da aprile −9,41/−6,21/−0,04/−0,97/−14,56/−9,68 USD. Stress −0,6401%. Risparmio costi base 41,91 USD a fronte di 39,13 USD di lordo sacrificato. Superati numerosità, DD e confronto assoluto. Falliti netto e PF in entrambi gli scenari. Nessuna validazione ottobre–dicembre, nessuna ottimizzazione, pubblicazione o operazione su conto.
