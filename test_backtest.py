@@ -875,6 +875,27 @@ class BacktestTests(unittest.TestCase):
         self.assertIsNotNone(timed_exit)
         self.assertEqual(timed_exit.reason, "exp014_trend_time_exit")
 
+    def test_exp015_fast_cycle_policy_uses_its_frozen_reasons(self):
+        parameters = {
+            "regime_period": 10, "ema_fast_period": 10, "ema_slow_period": 40,
+            "trend_threshold": 0.35, "breakout_lookback": 10,
+            "trend_exit_lookback": 5, "trend_max_hold": 20,
+        }
+        policy = make_exp_strategy_policy("EXP-015", parameters)
+        rising = make_bars([100.0 + 0.1 * index for index in range(60)] + [110.0])
+        decision = policy(rising, False, 0)
+        self.assertIsNotNone(decision)
+        self.assertEqual(decision.reason, "exp015_trend_breakout")
+
+        nontrend = make_bars([100.0] * 60 + [90.0])
+        self.assertIsNone(policy(nontrend, False, 0))
+        exit_decision = policy(nontrend, True, 1)
+        self.assertIsNotNone(exit_decision)
+        self.assertEqual(exit_decision.reason, "exp015_trend_exit")
+        timed_exit = policy(nontrend, True, 20)
+        self.assertIsNotNone(timed_exit)
+        self.assertEqual(timed_exit.reason, "exp015_trend_time_exit")
+
     def test_cash_accounting_reconciliation_accepts_a_funded_long_trade(self):
         bars = make_bars([100.0, 101.0, 102.0])
 
