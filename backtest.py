@@ -4066,7 +4066,7 @@ def run_trl011(root, development=None, *, regime=False, feedback=False):
     if development is not None:
         approved = None if regime else "1AF001BF7B57C5BC4F6616BC80B7C140AC0852DBC5C2051AE958C6EA803D9726"
         if feedback:
-            approved = None
+            approved = "50DD0C4BF0A26D732B750000FAF38DF4D29D97ACECB6AA00ED10478FA113C24B"
         if _sha256_file(Path(development)).upper() != approved:
             raise ValueError("unapproved development selection")
         prior = json.loads(Path(development).read_text())
