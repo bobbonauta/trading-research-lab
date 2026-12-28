@@ -4,17 +4,23 @@ Trading Research Lab is an independent quantitative research project for proposi
 
 ## Current verified state
 
-The canonical local workspace is `E:\EA Tester`; this public repository contains the permanent directives, one experiment register, one deterministic Python engine, and technical tests. Python 3.11.5 is available and the full synthetic/technical suite passes (75 tests). The engine uses the standard library for its numerical calculations and does not require an external backtest service.
+The canonical local workspace is `E:\EA Tester`; this public repository contains the permanent directives, one experiment register, one deterministic Python engine, and technical tests. Python 3.11.5 is available and the full synthetic/technical suite passes (101 tests). The tick replays also use NumPy (tested with 2.4.6). No external backtest service is required.
 
 Verified Binance Vision Spot daily archives for BTCUSDT and ETHUSDT (2018–2025) exist locally under the ignored `data/` directory. Official checksum files, ZIP integrity, UTC daily grids, and exchange-filter snapshots were verified locally. Raw archives and generated JSON results are not published because redistribution rights for the data and derived files have not been established.
 
-EXP-013 was rejected in development. EXP-014 and EXP-015 were inconclusive for low sample counts. EXP-016 (BTCUSDT) and EXP-017 (the unchanged policy transferred to ETHUSDT) passed their development gates but were inconclusive in 2022–2023 validation because they produced 20 and 21 trades respectively, below the frozen 30-trade floor. Their positive historical returns are descriptive backtest results, not evidence of future profitability. No final 2024–2025 test, paper trading, demo order, live order, deployment, or trading-account integration has been started.
+EXP-013 was rejected in development. EXP-014 and EXP-015 were inconclusive for low sample counts. EXP-016 (BTCUSDT) and EXP-017 (the unchanged policy transferred to ETHUSDT) passed their development gates but were inconclusive in 2022–2023 validation because they produced 20 and 21 trades respectively, below the frozen 30-trade floor. Their positive historical returns are descriptive backtest results, not evidence of future profitability. The 2024–2025 final test remains closed. The dedicated MT5 demo has been used for read-only data acquisition. No demo or live orders were sent.
+
+## TRL-026 research monitor
+
+Three hypotheses were screened on five instruments. None qualified for chronological validation. All reported P&L comes from historical simulations. See [the experiment register](EXPERIMENTS.md) for exclusions.
+
+[TRL_Observer.mq5](TRL_Observer.mq5) is a demo-only, non-trading Expert Advisor. It displays the three H1 conditions and volatility distance on the chart. It uses native closed bars for diagnostics. It does not reproduce the tick replay's coverage, sizing and execution checks. It contains no order functions. Compile in the dedicated portable terminal's MetaEditor and attach to a supported H1 chart. Global automated trading is unnecessary for monitoring.
 
 ## Engine scope
 
 The engine evaluates completed-bar signals and executes no earlier than the next bar open. It supports the original SMA crossover, fixed research strategies, and the frozen adaptive volatility-expansion breakout used by EXP-016/017. The adaptive policy is long-only and cash-only: it recalculates an efficiency-ratio/EMA regime and a true-range expansion condition from observed bars, with fixed commissions, spread, slippage, quantity constraints, benchmark comparison, accounting reconciliation, and terminal liquidation.
 
-The calculations assume full fills at the modeled price. They do not simulate partial fills, order-book liquidity, margin, dividends or corporate-action adjustments, broker-specific sessions, or live execution. Synthetic fixtures remain separate from market-data results.
+The calculations assume full fills at the modeled price. The tick model checks initial margin. The simulations do not capture partial fills, order-book liquidity, dividends or corporate-action adjustments, broker-specific sessions, or live execution. Synthetic fixtures remain separate from market-data results.
 
 ## Research workflow
 
@@ -37,7 +43,7 @@ The first complete market experiment should reuse one canonical data source, one
 
 ## EXP-001 and later experiments
 
-EXP-001 records the original SMA(20)/SMA(100) proposal. Subsequent experiments use the same deterministic engine and chronological development/validation gates. EXP-016 is the current BTCUSDT volatility-expansion candidate and EXP-017 tests the identical frozen policy on ETHUSDT; both remain inconclusive outside sample-size requirements. The complete protocols, metrics, hashes, and limitations are recorded in [EXPERIMENTS.md](./EXPERIMENTS.md).
+EXP-001 records the original SMA(20)/SMA(100) proposal. Subsequent experiments use the same deterministic engine and chronological development/validation gates. EXP-016 was the BTCUSDT volatility-expansion candidate and EXP-017 tests the identical frozen policy on ETHUSDT; both remain inconclusive outside sample-size requirements. The complete protocols, metrics, hashes, and limitations are recorded in [EXPERIMENTS.md](./EXPERIMENTS.md).
 
 See [EXPERIMENTS.md](./EXPERIMENTS.md) for its recorded state and [test_backtest.py](./test_backtest.py) for synthetic technical checks.
 

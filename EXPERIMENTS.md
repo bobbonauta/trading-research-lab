@@ -951,3 +951,18 @@ Tre ipotesi distinte, potenzialmente correlate. Cinque mercati, denominazioni, d
 027 persistenza dopo accelerazione: ultima ampiezza > media delle tre precedenti e close fuori dal canale delle tre, seguire la rottura. 028 assorbimento: ultima barra con ombra superiore maggiore di metà range e close sotto apertura, vendere; ombra inferiore maggiore della metà e close sopra apertura, comprare. 029 recupero di liquidità: se l'ultima ampiezza è sotto media delle tre precedenti, seguire il movimento aggregato delle prime tre se almeno D in modulo. Nessun altro segnale. Vulnerabili a falsi breakout, notizie, attrito. Una configurazione ciascuna.
 
 Selezione su 15 coppie ipotesi-mercato senza sostituzioni. Per fase >=30 operazioni, netto >0, PF >1 e DD tick <2% sia base sia stress. Inoltre test dei segni unilaterale sugli esiti stress non nulli, p<=0,05/15 (Bonferroni, indicativo per possibile dipendenza temporale). Contabilità riconciliata e netto stress positivo in almeno due mesi. Se nessuna passa, niente validazione né promozione. EA richiesto sul grafico esclusivamente in osservazione demo senza invio ordini, con stato esplicito di mancata validazione. Nessuna pubblicazione.
+
+TRL-026 — Ricerca conclusa, nessuna ammissione. Protocollo 2237eb4, codice e7eeb3c, 101 test. Input di sviluppo TRL-025 riconciliati per SHA-256. trl026.campaign su blocchi mensili TRL-025 e medesimi manifest. Log locali tmp/TRL026-dev-SIMBOLO.json, prefissi SHA256 XAUUSD 313ba0d466b3, USTEC fd83aa6b3670, US500 56eeaa796848, GBPUSD 07852e038e9c, USDJPY 9b2b60beb128.
+
+| Backtest sviluppo | EXP | N | Netto USD | Stress USD | PF base | DD base | p stress |
+|---|---|---:|---:|---:|---:|---:|---:|
+| XAUUSD | 027 | 4 | −1,00 | −1,68 | 0,931 | 0,236% | 0,688 |
+| XAUUSD | 028 | 3 | −5,57 | −6,08 | 0,259 | 0,163% | 0,875 |
+| XAUUSD | 029 | 5 | −1,56 | −2,41 | 0,909 | 0,164% | 0,813 |
+| USTEC | 027 | 28 | −17,77 | −21,27 | 0,846 | 0,420% | 0,828 |
+| USTEC | 028 | 18 | 84,31 | 82,01 | 4,057 | 0,177% | 0,407 |
+| USTEC | 029 | 21 | 58,79 | 56,29 | 2,373 | 0,213% | 0,332 |
+
+US500 (3 luglio), GBPUSD (26 maggio e 17 luglio), USDJPY (26 maggio) NON VERIFICATI. Controllo conservativo sull'intera finestra 18–19, anche se uno stop potesse precedere la lacuna. Tutte le ipotesi del mercato escluse, log parziali non utilizzati per selezione. Mancano dati per ricostruire il percorso, nessuna interpolazione. Sei prove rimanenti SCARTATE per numerosità e penalizzazione, nessuna p <=0,003333. Nessuna validazione economica ottobre–dicembre, nessuna promozione.
+
+Integrazione utente: pubblicazione del codice e del registro autorizzata, restano locali gli archivi, i log, la configurazione MT5 e le credenziali. Richiesti aggancio al grafico e Algo Trading finale sulla sola demo. TRL_Observer.mq5 compilato in MT5-TRL/MQL5/Experts, 0 errori e avvisi. Solo diagnostica su barre H1 native, nessuna funzione di negoziazione. La compilazione non dimostra l'aggancio né l'attivazione globale.
