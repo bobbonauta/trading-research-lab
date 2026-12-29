@@ -41,7 +41,7 @@ def resume():
         fingerprint=hashlib.sha256(data[-1].encode()+training).hexdigest()[:16]
         archive=None
         if (previous.get("version")=="e009c823632700e8" and previous.get("stage")=="frozen"
-                and fingerprint=="70fac8561dc1a74d" and data[-1]=="45c5b6f315b94065"):
+                and fingerprint=="602e24a6d62c73e4" and data[-1]=="7a8e1d6ddd996eb1"):
             archive=previous["version"]
         if previous and not archive and (previous["schema"]!=data[-1] or previous["version"]!=fingerprint):
             current=json.loads(coverage.read_bytes())
@@ -84,7 +84,10 @@ if __name__ == "__main__":
     from trl034 import original
     if sys.argv[1:]==["--exp030"]:
         original()
-    elif not sys.argv[1:]:
+    elif sys.argv[1:]==["--exp039"]:
         resume()
+    elif not sys.argv[1:]:
+        from trl035 import run
+        run()
     else:
-        raise SystemExit("lab.py [--exp030]")
+        raise SystemExit("lab.py [--exp030|--exp039]")

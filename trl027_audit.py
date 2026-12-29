@@ -81,11 +81,12 @@ def audit(cat):
     return days
 
 
-def update(cat):
+def update(cat, ceiling=VALIDATION):
+    added=0
     m=connect()
     try:
         # Last fully elapsed nominal day with a safety day for broker offset.
-        stop=min(int(datetime.now(timezone.utc).timestamp())//DAY*DAY-DAY,VALIDATION)
+        stop=min(int(datetime.now(timezone.utc).timestamp())//DAY*DAY-DAY,ceiling)
         for n,v in cat.items():
             if v["reason"]:
                 continue
@@ -95,6 +96,7 @@ def update(cat):
                     check=p.with_suffix(".sha256")
                     if p.exists() and check.exists() and hashlib.sha256(p.read_bytes()).hexdigest()==check.read_text():
                         continue
+                    if p.exists() or check.exists(): raise ValueError("Incomplete or corrupt increment "+p.name)
                     guard(m)
                     if shutil.disk_usage(ROOT).free<15*2**30:
                         raise RuntimeError("Low space")
@@ -113,6 +115,8 @@ def update(cat):
                     np.save(buf,r,allow_pickle=False)
                     save(p,buf.getvalue())
                     save(check,hashlib.sha256(buf.getvalue()).hexdigest().encode())
+                    added+=len(r)
+        return added
     finally:
         m.shutdown()
 

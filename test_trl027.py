@@ -70,3 +70,18 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual(seen[0][3:5],(1,0))
         self.assertEqual({k for k,v in seen[0][2].items() if v},
                          {"m1_missing","disagreement","low_return","nonpositive"})
+
+    def test_stream_maturity_is_disjoint_and_reserved(self):
+        from trl035 import mature, MON, INC, DAY
+        ts=np.array([MON-1,MON,MON+DAY-3600,INC-3600])
+        ids=np.arange(len(ts))
+        self.assertEqual(mature(ts,ids,MON,MON+DAY).tolist(),[1])
+        self.assertEqual(mature(ts,ids,MON+DAY,INC).tolist(),[2])
+        with self.assertRaises(ValueError):
+            mature(ts,ids,MON,INC+DAY)
+
+    def test_stream_rejects_corrupt_state(self):
+        from trl035 import read
+        from unittest.mock import Mock
+        with self.assertRaises(ValueError):
+            read(Mock(read_bytes=lambda:bytes(64)))

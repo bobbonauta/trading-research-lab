@@ -182,7 +182,7 @@ def continuity(t,hours):
     return np.r_[np.zeros(11,bool),prefix[11:]==prefix[:-11]]
 
 
-def prepare039():
+def prepare039(*, persist=True, boundaries=None):
     cat=json.loads((OUT/"inventory.json").read_bytes())
     old=json.loads((ROOT/"catalog.json").read_bytes())
     bars={}
@@ -227,6 +227,7 @@ def prepare039():
                 z[:,[11,23,24]]=0
                 target[:,:,:3]=0
             sl=slice(offset,offset+len(r))
+            if boundaries is not None: boundaries.append((n,offset,len(r)))
             t=r["time"]+300
             ok=continuity(r["time"],HOURS[n])
             z[:,25]=ok
@@ -253,7 +254,7 @@ def prepare039():
             if len(masks["fit"])%10==0: print("prepared",len(masks["fit"]),flush=True)
     finally:
         m.shutdown()
-    dump(OUT/"coverage.json",cat)
+    if persist: dump(OUT/"coverage.json",cat)
     order={}
     for k,arrays in masks.items():
         ids=np.concatenate(arrays)
