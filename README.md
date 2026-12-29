@@ -24,9 +24,28 @@ Run `python -B trl028.py` and `python -B trl028_report.py` in the project enviro
 
 The new signal window accepts scheduled breaks between 24 observed H1 bars. Missing tradable hours invalidate the window. Execution and training labels still require uninterrupted hours. Current weekly sessions cannot establish historical holiday schedules. These are historical simulations with annual statistical learning. No orders are sent. Local terminal configuration and broker archives stay outside Git.
 
+## TRL-038 continuous research
+
+Open the dedicated MT5-TRL portable demo with algorithmic trading disabled. Use PowerShell from the canonical workspace and keep the first process running.
+
+```powershell
+Set-Location -LiteralPath 'E:\EA Tester'
+.\.venv\Scripts\python.exe -B lab.py
+```
+
+Stop with Ctrl+C or run this command from another PowerShell window in the same folder.
+
+```powershell
+.\.venv\Scripts\python.exe -B lab.py --stop
+```
+
+Wait for FERMO before closing. Reopen with the original start command. The process uses an exclusive lock, sealed local forecasts and two rotating checkpoints under data/trl027/043. Allow time for MT5 synchronization. Never load checkpoints from untrusted sources. No Windows service, startup task or order submission. The observer displays nominal server time. Its last prediction can be older than the current bar.
+
+The approved development interval ends before 2027 nominal server time. The process then waits without training. It recovers pending outcomes after downtime during the approved interval and never invents missed forecasts. EXP-041 remains frozen. EXP-042 supplies the starting optimizer and weights. Scores compare original and adaptive outputs on matched observations. See EXP-043 for limits, data revisions and suspension rules.
+
 ## TRL-036 incremental research
 
-Run `lab.py` with the project Python environment. Each invocation checks closed daily increments in the dedicated demo archive under an exclusive lock. Acquisition stops before January 2027. These December bars are quarantined. The working GRU resumes AdamW from the EXP-039 best snapshot, advancing on mature June development labels only. The atomic local learner stores its own daily cursor, per-symbol timestamps and pre-update losses. A failed day restarts from the last committed day. Once June is consumed the training path is idle until a further eligible period is authorized. No daemon, automatic promotion or orders.
+Run `lab.py --exp041` with the project Python environment. Each invocation checks closed daily increments in the dedicated demo archive under an exclusive lock. Acquisition stops before January 2027. These December bars are quarantined. The working GRU resumes AdamW from the EXP-039 best snapshot, advancing on mature June development labels only. The atomic local learner stores its own daily cursor, per-symbol timestamps and pre-update losses. A failed day restarts from the last committed day. Once June is consumed the training path is idle until a further eligible period is authorized. No daemon, automatic promotion or orders.
 
 The working snapshot is local to data/trl027/039/learner-v4.pt. On new eligible days, the learner checks the fit history and every consumed day by symbol, including sequence values, timestamps, labels and masks. M5 is fetched again from the dedicated terminal. June minutes missing from the original archive are pinned in non-overlapping daily files. A revised consumed prefix blocks training. An idle launch does not audit old inputs. No eligibility extends beyond June 2026.
 
@@ -42,7 +61,7 @@ python -B -c "from trl035 import *; h=digest(STATE.read_bytes()); advance(); ass
 
 Run `python trl027_audit.py` in the project environment to count M5 gaps against the optional current weekly session export. Use `--update` for separate closed daily increments following the frozen archive and `--preflight` for prospective date coverage. These checks do not change the frozen model or start a validation. Historical closures cannot be inferred from the current schedule alone.
 
-Run `.\.venv\Scripts\python.exe -B lab.py --exp039` from the workspace with the dedicated USD demo, MetaTrader5 Python package, NumPy, psutil and PyTorch 2.8 CUDA 12.8. The launcher uses the dedicated local session inventory and EXP-030 archive, checks the input fingerprint and resumes compatible checkpoints. Use `lab.py --exp030` for the archived diagnostic replay only. A changed input fingerprint invalidates resume. The historical increment ends in June 2026. July calibration and August through September 15 diagnostics are excluded from updates. Local evidence stays in `data/trl027/039`. The diagnostic observer displays expired historical decisions only. Ctrl+C during training requests a checkpoint after the current batch. Resume by running the same command. Keep the same source bytes and catalog. Only load checkpoints produced locally. No background service runs.
+Run `.\.venv\Scripts\python.exe -B lab.py --exp039` from the workspace with the dedicated USD demo, MetaTrader5 Python package, NumPy, psutil and PyTorch 2.8 CUDA 12.8. The launcher uses the dedicated local session inventory and EXP-030 archive, checks the input fingerprint and resumes compatible checkpoints. Use `lab.py --exp030` for the archived diagnostic replay only. A changed input fingerprint invalidates resume. The historical increment ends in June 2026. July calibration and August through September 15 diagnostics are excluded from updates. Local evidence stays in `data/trl027/039`. The historical snapshot remains local. Ctrl+C during training requests a checkpoint after the current batch. Resume by running the same command. Keep the same source bytes and catalog. Only load checkpoints produced locally. No background service runs.
 
 The original EXP-030 GRU abstained in the internal check. Validation and the final test remain closed. Local evidence under `data/trl027` includes catalog.json, diagnostics.csv, summary.json and per-scenario books. The replay uses nominal server times and observed quotes. Commission and margin assumptions require independent verification. An incomplete path incurs a conservative loss and prevents promotion.
 

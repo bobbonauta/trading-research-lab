@@ -133,3 +133,29 @@ class ResearchTests(unittest.TestCase):
         with patch("trl037.bars",return_value=a):
             with self.assertRaisesRegex(RuntimeError,"Insufficient mature"):
                 outcomes(None,block,{})
+
+    def test_stream_consolidates_then_revokes(self):
+        from trl038 import transition
+        o=dict(status="waiting")
+        transition(o,100,"a")
+        transition(o,159,"a")
+        self.assertEqual(o["status"],"provisional")
+        transition(o,160,"b")
+        self.assertEqual(o["status"],"revised")
+        transition(o,220,"b")
+        self.assertEqual(o["status"],"stable")
+        transition(o,550,None)
+        self.assertEqual(o["status"],"stable")
+        transition(o,620,"c")
+        self.assertEqual(o["status"],"revoked")
+        transition(o,900,"c")
+        self.assertEqual(o["status"],"revoked")
+
+    def test_missing_breaks_consensus(self):
+        from trl038 import transition
+        o=dict(status="waiting")
+        for t,fp in [(10,"a"),(80,None),(150,"a")]:
+            transition(o,t,fp)
+        self.assertEqual(o["status"],"provisional")
+        transition(o,210,"a")
+        self.assertEqual(o["status"],"stable")

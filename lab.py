@@ -86,8 +86,14 @@ if __name__ == "__main__":
         original()
     elif sys.argv[1:]==["--exp039"]:
         resume()
-    elif not sys.argv[1:]:
+    elif sys.argv[1:]==["--exp041"]:
         from trl035 import run
         run()
+    elif sys.argv[1:]==["--stop"]:
+        from trl038 import stop
+        stop()
+    elif not sys.argv[1:]:
+        from trl038 import run
+        run()
     else:
-        raise SystemExit("lab.py [--exp030|--exp039]")
+        raise SystemExit("lab.py [--stop|--exp030|--exp039|--exp041]")
