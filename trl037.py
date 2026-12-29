@@ -36,11 +36,11 @@ def clock_guard(m):
 
 
 def bars(m,n,tf,stop):
+    if not START<stop<END or stop>now():
+        raise ValueError("Time fence")
     seconds=TF[tf]*60
     if not seconds or stop-START<seconds:
         return None
-    if not START<stop<END or stop>now():
-        raise ValueError("Time fence")
     stamp=lambda t:datetime.fromtimestamp(t,timezone.utc)
     r=m.copy_rates_range(n,getattr(m,"TIMEFRAME_"+tf),stamp(START),stamp(stop-seconds))
     if r is None or m.last_error()[0]!=1:
@@ -222,4 +222,3 @@ if __name__=="__main__":
         lock.seek(0)
         msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
         run()
-
