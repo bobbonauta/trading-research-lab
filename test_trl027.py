@@ -109,3 +109,27 @@ class ResearchTests(unittest.TestCase):
             read.return_value={"info":{"version":"e009c823632700e8","epoch":28}}
             advance(MON,reference=True)
             save.assert_not_called()
+
+    def test_prospective_clock_and_gaps(self):
+        from trl037 import FIRST, SECOND, START, END, continuous, bars
+        from unittest.mock import patch
+        self.assertGreater(SECOND,FIRST+3600)
+        t=np.rec.fromarrays([np.arange(START,FIRST,300)],names="time")
+        self.assertTrue(continuous(t,FIRST))
+        t.time[5]+=60
+        self.assertFalse(continuous(t,FIRST))
+        with patch("trl037.now",return_value=FIRST):
+            for cutoff in (START,FIRST+300,END):
+                with self.assertRaises(ValueError):
+                    bars(None,"X","M5",cutoff)
+
+    def test_prospective_revision_excluded(self):
+        from trl037 import FIRST, START, footprint, outcomes
+        from unittest.mock import patch
+        a=np.zeros(24,dtype=[("time","i8"),("close","f8")])
+        a["time"]=START+np.arange(24)*300
+        block=dict(decision=FIRST,names=["X","Y"],prefix={n:footprint(a[:12]) for n in "XY"})
+        a["close"][1]=1.
+        with patch("trl037.bars",return_value=a):
+            with self.assertRaisesRegex(RuntimeError,"Insufficient mature"):
+                outcomes(None,block,{})
