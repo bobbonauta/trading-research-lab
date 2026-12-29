@@ -41,7 +41,7 @@ def resume():
         fingerprint=hashlib.sha256(data[-1].encode()+training).hexdigest()[:16]
         archive=None
         if (previous.get("version")=="e009c823632700e8" and previous.get("stage")=="frozen"
-                and fingerprint=="602e24a6d62c73e4" and data[-1]=="7a8e1d6ddd996eb1"):
+                and fingerprint=="3a9f53a927d08e9b" and data[-1]=="3315a21a3e46267c"):
             archive=previous["version"]
         if previous and not archive and (previous["schema"]!=data[-1] or previous["version"]!=fingerprint):
             current=json.loads(coverage.read_bytes())

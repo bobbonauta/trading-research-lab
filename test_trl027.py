@@ -85,3 +85,27 @@ class ResearchTests(unittest.TestCase):
         from unittest.mock import Mock
         with self.assertRaises(ValueError):
             read(Mock(read_bytes=lambda:bytes(64)))
+
+    def test_consumed_prefix_stable_across_repacking(self):
+        from trl035 import fingerprint, verify
+        def snapshot(offset=0, revision=None):
+            t=np.arange(20)
+            x=t.copy()
+            if revision is not None:
+                x[revision]+=10
+            pad=lambda z:np.pad(z,(offset,0))
+            return fingerprint([("X",offset,len(t))],pad(x),pad(t),pad(t)>0,
+                               pad(t),np.array([11,12])+offset)
+        verify(snapshot(),snapshot(5,15))
+        with self.assertRaisesRegex(ValueError,"X"):
+            verify(snapshot(),snapshot(5,2))
+        with self.assertRaisesRegex(ValueError,"X"):
+            verify(snapshot(),{})
+
+    def test_replay_never_writes_working_state(self):
+        from trl035 import advance,MON
+        from unittest.mock import patch
+        with patch("trl035.save") as save, patch("trl035.read") as read, patch("pathlib.Path.read_bytes",return_value=b""):
+            read.return_value={"info":{"version":"e009c823632700e8","epoch":28}}
+            advance(MON,reference=True)
+            save.assert_not_called()

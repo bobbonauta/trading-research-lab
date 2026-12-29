@@ -24,9 +24,19 @@ Run `python -B trl028.py` and `python -B trl028_report.py` in the project enviro
 
 The new signal window accepts scheduled breaks between 24 observed H1 bars. Missing tradable hours invalidate the window. Execution and training labels still require uninterrupted hours. Current weekly sessions cannot establish historical holiday schedules. These are historical simulations with annual statistical learning. No orders are sent. Local terminal configuration and broker archives stay outside Git.
 
-## TRL-035 incremental research
+## TRL-036 incremental research
 
 Run `lab.py` with the project Python environment. Each invocation checks closed daily increments in the dedicated demo archive under an exclusive lock. Acquisition stops before January 2027. These December bars are quarantined. The working GRU resumes AdamW from the EXP-039 best snapshot, advancing on mature June development labels only. The atomic local learner stores its own daily cursor, per-symbol timestamps and pre-update losses. A failed day restarts from the last committed day. Once June is consumed the training path is idle until a further eligible period is authorized. No daemon, automatic promotion or orders.
+
+The working snapshot is local to data/trl027/039/learner-v4.pt. On new eligible days, the learner checks the fit history and every consumed day by symbol, including sequence values, timestamps, labels and masks. M5 is fetched again from the dedicated terminal. June minutes missing from the original archive are pinned in non-overlapping daily files. A revised consumed prefix blocks training. An idle launch does not audit old inputs. No eligibility extends beyond June 2026.
+
+For the EXP-041 reproducibility check only, start from the original EXP-039 archive without an existing v4 working state. Never remove an existing checkpoint. Run these commands sequentially with the dedicated demo, no concurrent writers and the project Python activated.
+
+```powershell
+python -B -c "from trl035 import *; assert not STATE.exists(); advance(MON+15*DAY)"
+python -B -c "from trl035 import *; d=prepare(INC); s=advance(prepared=d); r=advance(prepared=d,reference=True); assert s['stream']==r['stream'] and all(torch.equal(z,r['net'][k]) for k,z in s['net'].items()) and all(torch.equal(z,r['opt']['state'][k][n]) for k,a in s['opt']['state'].items() for n,z in a.items())"
+python -B -c "from trl035 import *; h=digest(STATE.read_bytes()); advance(); assert digest(STATE.read_bytes())==h"
+```
 
 ## TRL-034 shared recurrent model (EXP-039)
 

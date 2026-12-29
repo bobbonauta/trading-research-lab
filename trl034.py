@@ -182,7 +182,7 @@ def continuity(t,hours):
     return np.r_[np.zeros(11,bool),prefix[11:]==prefix[:-11]]
 
 
-def prepare039(*, persist=True, boundaries=None):
+def prepare039(*, persist=True, boundaries=None, reader=source):
     cat=json.loads((OUT/"inventory.json").read_bytes())
     old=json.loads((ROOT/"catalog.json").read_bytes())
     bars={}
@@ -193,7 +193,7 @@ def prepare039(*, persist=True, boundaries=None):
     try:
         for n,v in cat.items():
             if v["tier"]=="C": continue
-            r=source(m,n,"M5",old,v["depth"][1])
+            r=reader(m,n,"M5",old,v["depth"][1])
             if r is None or len(r)<25:
                 v.update(tier="C",why="no usable M5")
                 continue
@@ -221,7 +221,7 @@ def prepare039(*, persist=True, boundaries=None):
             a=row["tier"]=="A"
             v=old[n] if a else dict(trade_tick_size=row["point"],trade_contract_size=row["size"],
                  volume_min=row["minimum"],commission=0,usd_base=False,margin_ratio=0)
-            src={k:source(m,n,k,old,int(r["time"][0])) for k in TF if k!="M5"}
+            src={k:reader(m,n,k,old,int(r["time"][0])) for k in TF if k!="M5"}
             z,target,_,vol,cost=features(n,v,r,cross,sources=src,origin=origin)
             if not a:
                 z[:,[11,23,24]]=0
