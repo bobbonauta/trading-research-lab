@@ -2243,3 +2243,29 @@ Checkpoint 251 dopo 235 nuovi esempi, AdamW 36.333, 3.845 appresi e 1.787 penden
 Base 1d468e2. Un solo tentativo diagnostico autorizzato. Ipotesi che la GRU aggiornata a giornata conclusa batta al netto dei costi sia la medesima rete congelata sia la continuazione a 12 barre. Sola memoria, senza trasferire pesi a EXP-043. Genitore EXP-041 fino a giugno incluso (36.301), mai il checkpoint di dicembre su mesi precedenti. Archivio demo verificato dei 46 A, cross solo A, maschere per dati mancanti. Luglio 2026 calibrazione comune congelata EXP-039, nessun gradiente. Dal 1 agosto al 15 settembre 2026 compreso replay di sviluppo già esplorato. Dopo le previsioni di ogni data, una passata cronologica sui soli esempi M5 continui con target 15/60 minuti interamente maturi entro la data, più 10% massimo di richiamo equispaziato dal fit A gennaio-aprile. Perdita e AdamW EXP-041, batch 2048, clip 1. Nessuna validazione indipendente o accesso alle riserve.
 
 Decisione a 60 minuti, calibrazione, filtri, veto M1 e benchmark trl027_eval invariati. Solo stop fisso a due range con minimo contrattuale, mantenimento su conferma M5, chiusura intraday senza swap. Simulatore tick esistente, 10.000 USD, rischio obiettivo 0,10% per posizione, 0,50% totale e cinque posizioni massime. Spread Bid/Ask, slippage metà spread arrotondato in alto minimo un tick per lato, commissione ipotizzata 3,50 USD per lotto e lato Forex/metalli, zero altri. Stress doppio slippage e commissioni. Percorsi incerti penalizzati e bloccanti. Confrontare direzioni, Brier, operazioni, lordo, costi, netto, PF e drawdown. Richiesto gate trl027_report.gate contro benchmark e netto superiore alla congelata in entrambi gli scenari, nessun ingresso senza tick verificabili. Nessuna promozione o ricerca di soglie. STOP dopo rapporto. EXP-043 prosegue separatamente.
+
+#### EXP-044 — esito storico TRL-039, 30 dicembre 2026
+
+**Ipotesi economica SCARTATA. Profittabilità NON VERIFICATA.** Protocollo 661ef97. Riproduzione con demo dedicata aperta e ambiente CUDA del progetto, comando `python -B trl039.py`. Archivi e genitore EXP-041 controllati con SHA-256. Nessuna riscrittura dei pesi del laboratorio attivo, nessuna duplicazione di barre. 46 A, 2.586.842 righe M5 di contesto e sviluppo, impronte iniziali SHA-256 X 71491f20869a7489 e Y 664a865b4b1a5e96. M1 parzialmente disponibile solo su 12 strumenti nella finestra caricata, veto applicato solo se presente. Campione selezionato dal catalogo disponibile a dicembre, possibile distorsione di sopravvivenza. Costi e specifiche storiche non certificati dal broker.
+
+Prima esecuzione interrotta prima dei rendimenti per divergenza numerica iniziale con lotti diversi. Uniformati i lotti giornalieri di inferenza, identità esatta al primo giorno. Ripetizione separata della parte neurale con conteggi e Brier identici. 46 giorni di sviluppo, 446.565 esempi maturi su coppie di orizzonti, 44.637 richiami e 256 passi AdamW aggiuntivi (36.301 → 36.557). Nessun uso retroattivo dei pesi di dicembre. Lo schema giornaliero storico differisce dalla cadenza e dalla gestione revisioni in EXP-043.
+
+Modello | SHORT grezzi | FLAT | LONG grezzi | Brier 60 min | Ingressi base e stress
+---|---:|---:|---:|---:|---:
+Congelata | 76.802 | 252.129 | 128.355 | 0,385608 | 0
+Adattiva | 89.887 | 267.384 | 100.015 | 0,376469 | 0
+
+457.286 decisioni valide per rete. Riduzione Brier 2,37% su esiti disponibili, con dipendenza tra mercati e orizzonti sovrapposti. La carenza di SHORT osservata nel breve periodo di dicembre non si riproduce come assenza totale sullo storico. Luglio, 308.345 esempi su 18 fasce, miglior limite inferiore calcolabile −0,01264 in unità di range. Nessuna fascia con limite positivo. Il filtro blocca gli ingressi prima del dimensionamento. Entrambe le reti restano a 10.000 USD in base e stress, lordo, costi, netto e drawdown nulli per inattività, PF e aspettativa per trade indefiniti. Zero giorni attivi contro 30 richiesti. Nessun costo di esecuzione della GRU osservabile.
+
+Diagnostica aggiuntiva dopo il risultato nullo, senza modifiche alla selezione. Su 187.507 indicazioni direzionali adattive mature prima dei filtri (86.854 SHORT, 98.653 LONG), movimento medio a 60 minuti +0,0048 volte il range medio locale prima dei costi, −0,3770 dopo i costi stimati dalle barre. Medie di etichette sovrapposte, prive di stop e allocazione, non P&L in USD né operazioni eseguite.
+
+Benchmark di continuazione, simulazione storica in USD su 10.000 iniziali. Le dimensioni dipendono dall'equity, quindi le operazioni differiscono tra scenari.
+
+Scenario | Trade | Lordo | Costi | Netto | PF | Drawdown | Incerti | Tentativi senza tick | Perdite oltre rischio stimato
+---|---:|---:|---:|---:|---:|---:|---:|---:|---:
+Base | 5.455 | −1.744,10 | 4.774,38 | −6.518,48 | 0,410 | 65,19% | 193 | 278 | 246
+Stress | 5.567 | −1.516,76 | 6.489,70 | −8.006,46 | 0,292 | 80,06% | 267 | 266 | 780
+
+Incerti penalizzati dal simulatore, inclusi nei totali. Le stime non sono rendiconti del broker. Riconciliazione lordo meno costi verificata. 764 coppie strumento-giorno con impronta tick, digest aggregato 655f7ba65886938ed45fe4a33d24092651b26fc7e28f1de4ac923246c1d3648d. Riletture confrontate tra scenari sui giorni comuni disponibili. Revisioni future possibili. Nessuna autorizzazione operativa derivata da questo test.
+
+128 test superati. Stato EXP-043 separato durante il replay, checkpoint 294 con 4.689 appresi, 1.792 pendenti, 108 revocati, AdamW 36.336, 4.797 ID distinti nei lotti. Nessuno SHORT su 755 casi A maturi a 60 minuti in questo breve campione prospettico. Integrità basi, previsioni e pesi verificata. Conservati archivi e checkpoint privati, nessun nuovo dump, backup indipendente dei dati privati non verificato. STOP TRL-039.

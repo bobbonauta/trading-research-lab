@@ -134,6 +134,28 @@ class ResearchTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"Insufficient mature"):
                 outcomes(None,block,{})
 
+    def test_044_maturity_and_purge(self):
+        from trl039 import mature, CAL, DAY
+        t = CAL + np.arange(-1, 300)*300
+        valid = np.ones(len(t), dtype=bool)
+        valid[1] = False
+        ids = mature(t, valid, CAL, CAL+DAY)
+        self.assertEqual(t[ids].min(), CAL+300)
+        self.assertEqual(t[ids].max(), CAL+DAY-3900)
+        t[10:] += 300
+        self.assertFalse(mature(t, valid, CAL, CAL+DAY)[2:10].any())
+
+    def test_044_cost_gate(self):
+        from trl027_report import gate
+        day = dict(stats=dict(active_days=31, net=1., pf=1.1, dd=.01,
+                              uncertain=0, concentration=.5),
+                   counters={n: dict(entries=30) for n in "AB"},
+                   daily={i: 1. for i in range(31)})
+        ref = dict(stats=dict(net=0., uncertain=0))
+        self.assertTrue(gate(day, day, ref, ref))
+        self.assertFalse(gate(day, dict(day, stats=dict(day["stats"], net=-1.)), ref, ref))
+        self.assertFalse(gate(day, day, ref, dict(stats=dict(net=0., uncertain=1))))
+
     def test_stream_2027_window(self):
         from unittest.mock import patch, Mock
         from types import SimpleNamespace
