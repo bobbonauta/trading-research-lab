@@ -134,6 +134,33 @@ class ResearchTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"Insufficient mature"):
                 outcomes(None,block,{})
 
+    def test_stream_2027_window(self):
+        from unittest.mock import patch, Mock
+        from types import SimpleNamespace
+        import trl037, trl038 as stream
+        from calendar import timegm
+        jan=timegm((2027,1,1,0,0,0))
+        self.assertEqual(trl037.END,jan)
+        self.assertEqual(stream.END,jan+365*86400)
+        obj=object.__new__(stream.Stream)
+        obj.s=dict(files={},ledger={},cursors={})
+        obj.blocks={}
+        for t in (jan-900,jan,stream.END-900):
+            obj.attach(dict(t=t,items=[dict(n="X")]),"hash")
+        self.assertEqual([o["status"] for o in obj.s["ledger"].values()],
+                         ["waiting"]*4+["invalid"]*2)
+        m=Mock()
+        with patch("trl038.guard"), patch("trl038.time.time",return_value=jan), patch("trl038.SERVER_OFFSET",7200):
+            for delta in (10800,7200):
+                m.symbol_info_tick.return_value=SimpleNamespace(time=jan+delta)
+                stream.synchronized(m)
+                self.assertEqual(stream.now(),jan+delta)
+            m.symbol_info_tick.return_value=None
+            with self.assertRaises(ConnectionError):
+                stream.synchronized(m)
+            with self.assertRaises(ValueError):
+                stream.recent(m,"X","M5",stream.END-300,stream.END+300)
+
     def test_stream_consolidates_then_revokes(self):
         from trl038 import transition
         o=dict(status="waiting")

@@ -1,4 +1,5 @@
 """EXP-043: continuous, read-only paired forecasting on authorized development bars."""
+from calendar import timegm
 import io
 import json
 import os
@@ -8,7 +9,7 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from trl037 import (FILE, STATE, PARENT, START, END, now, model, inputs, features,
+from trl037 import (FILE, STATE, PARENT, START, model, inputs, features,
                     torch, nn, np, TF, footprint, continuous, clean, read, digest)
 from trl027_data import ROOT, TERMINAL, save, dump, guard
 from trl027_audit import sessions
@@ -19,6 +20,12 @@ STOP = DIR / "stop"
 BASE = "f96164367a68644de89e2877f3b2e3e3f452d6ea1b24cead2fa9bde79249a802"
 H = (900, 3600)
 HALT = False
+END = timegm((2028, 1, 1, 0, 0, 0))
+SERVER_OFFSET = 7200
+
+
+def now():
+    return time.time() + SERVER_OFFSET
 
 
 def halt(*args):
@@ -63,8 +70,14 @@ def catalog(m):
 def synchronized(m):
     guard(m)
     ticks = [m.symbol_info_tick(n) for n in ("EURUSD","BTCUSD","XAUUSD","ETHUSD")]
-    if not any(t and abs(now()-t.time)<45 for t in ticks):
-        raise ConnectionError("Stale server clock")
+    global SERVER_OFFSET
+    utc=time.time()
+    latest=max((t.time for t in ticks if t),default=0)
+    for offset in (7200,10800):
+        if abs(utc+offset-latest)<45:
+            SERVER_OFFSET=offset
+            return
+    raise ConnectionError("Stale server clock")
 
 
 def recent(m,n,tf,start,end):
@@ -307,7 +320,7 @@ class Stream:
         self.last_saved=time.monotonic()
 
     def predict(self,m,t):
-        if t in self.blocks or t<START+3600 or t>=END or now()-t>=300: return
+        if t<=max(self.blocks,default=0) or t<START+3600 or t>=END or now()-t>=300: return
         b,skip=forecasts(m,self.s["catalog"],t,self.ref,self.live,self.parent,self.s["version"])
         self.s["skip"]=skip
         if b is None: return
@@ -532,7 +545,7 @@ class Stream:
                 stamp_now=now()
                 try:
                     if stamp_now>=END:
-                        mode="RISERVA 2027 - attesa"
+                        mode="RISERVA 2028 - attesa"
                     else:
                         if not connected:
                             path=TERMINAL/"terminal64.exe"
@@ -543,6 +556,9 @@ class Stream:
                                 raise ConnectionError("MT5 offline")
                             connected=True
                         synchronized(m)
+                        stamp_now=now()
+                        if stamp_now>=END:
+                            continue
                         if stamp_now>=refresh:
                             s["catalog"],s["excluded"]=catalog(m)
                             refresh=stamp_now+3600
