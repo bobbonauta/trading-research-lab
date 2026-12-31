@@ -201,7 +201,17 @@ def simulate(events,cat,bars,quotes,baseline,stress,trail,*,plans=None):
                 c["spread"]+=1;continue
             jpy=v["usd_base"]; size=v["trade_contract_size"]
             step=v["volume_step"];fee=v["commission"]
-            if v["volume_min"]*size*d*p/(e[3] if jpy else 1)>risk:
+            fx=v.get("fx")
+            if fx:
+                try:
+                    fx_loss=-quotes.convert(fx["profit_route"],-1.,t)
+                    fx_margin=-quotes.convert(fx["margin_route"],-1.,t)
+                except LookupError:
+                    c["missing_ticks"]+=1
+                    continue
+            else:
+                fx_loss=fx_margin=1.
+            if v["volume_min"]*size*d*p*fx_loss/(e[3] if jpy else 1)>risk:
                 c["minimum"]+=1;continue
             raw=quotes.get(n,t,end)
             if raw is None:
@@ -214,12 +224,14 @@ def simulate(events,cat,bars,quotes,baseline,stress,trail,*,plans=None):
             mark=bid[0] if side==1 else ask[0]
             if side*(mark-stop)<=0 or side*(mark-stop)<v["trade_stops_level"]*p-1e-10:
                 c["risk"]+=1;continue
-            unit=(abs((ask[0] if side==1 else bid[0])-stop)+4*slip*p)/(max(p,stop-2*slip*p) if jpy else 1)+4*fee/size
+            unit=(abs((ask[0] if side==1 else bid[0])-stop)+4*slip*p)*fx_loss/(max(p,stop-2*slip*p) if jpy else 1)+4*fee/size
             lots=round(min(v["volume_max"],math.floor(risk/unit/size/step)*step),8)
             if lots<v["volume_min"]:
                 c["minimum"]+=1;continue
             q=round(lots*size,8)
             margin=q*(1 if jpy else ask[0]+2*slip*p)*v["margin_ratio"]
+            if fx:
+                margin=q*fx_margin*v["margin_ratio"]*(ask[0]+2*slip*p if fx["mode"]==2 else 1.)
             if margin+sum(p0["margin"] for p0 in active.values())>=equity:
                 c["margin"]+=1;continue
             mult=2 if stress else 1
@@ -237,7 +249,11 @@ def simulate(events,cat,bars,quotes,baseline,stress,trail,*,plans=None):
                     rules=QuantityConstraints(round(v["volume_min"]*size,8),round(step*size,8),v["volume_max"]*size),
                     tick_size=p,min_stop_ticks=v["trade_stops_level"],max_gap=timedelta(seconds=60),
                     equity_usd=equity,leverage=1/v["margin_ratio"],rollovers=(),zero_spread_confirmed=True,
-                    trailing_ticks=d if trail else None,usd_base=jpy,decision_minutes=5)
+                    trailing_ticks=d if trail else None,usd_base=jpy,decision_minutes=5,
+                    conversion=(lambda amount,at: quotes.convert(fx["profit_route"],amount,at.timestamp())) if fx else None,
+                    margin_usd=margin if fx else None)
+            except LookupError:
+                trade=None
             except ValueError as ex:
                 if str(ex)!="incomplete tick path": raise
                 trade=None
@@ -250,13 +266,19 @@ def simulate(events,cat,bars,quotes,baseline,stress,trail,*,plans=None):
                 k=min(len(ticks),len(ms)-1)
                 finish=min(end,ms[k]/1000)
                 adverse=side*((bid[k] if side==1 else ask[k])-(ask[0] if side==1 else bid[0]))
-                total=2*lots*fee*mult+2*q*slip*p*mult/(bid[k] if jpy else 1)
-                net=min(-risk,adverse*q/(bid[k] if jpy else 1)-total)
+                total=2*lots*fee*mult+2*q*slip*p*mult*fx_loss/(bid[k] if jpy else 1)
+                net=min(-risk,adverse*q*fx_loss/(bid[k] if jpy else 1)-total)
             marks={}
             for u in range(t+300,end+1,300):
                 if u>=finish: break
                 k=max(0,np.searchsorted(ms,u*1000,side="right")-1)
                 val=q*(side*((bid[k] if side==1 else ask[k])-(ask[0] if side==1 else bid[0]))-slip*p*mult)
+                if fx:
+                    try:
+                        val=quotes.convert(fx["profit_route"],val,u)
+                    except LookupError:
+                        val=-risk
+                        c["missing_ticks"]+=1
                 marks[u]=float(val/(ask[k] if jpy and val>0 else bid[k] if jpy else 1)-lots*fee*mult)
             active[n]=dict(symbol=n,day=at.date().isoformat(),entry=t,exit=float(finish),side=side,
                  seconds=float(finish-ms[0]/1000),net=float(net),gross=float(net+total),costs=float(total),

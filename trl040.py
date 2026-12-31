@@ -56,14 +56,14 @@ def audit():
         m.shutdown()
 
 
-def simulate(tag, events, data, hashes, plans=None):
+def simulate(tag, events, data, hashes, plans=None, *, dest=OUT, quote_type=ev.Quotes):
     cat,bars = data[:2]
     m = connect()
     old = ev.OCT
     ev.OCT = LIMIT
     try:
         for stress in (0,1):
-            q = ev.Quotes(m)
+            q = quote_type(m)
             result = ev.simulate(events, cat, bars, q, tag=="trend", bool(stress), False, plans=plans)
             if any(hashes.get(k,h)!=h for k,h in q.hashes.items()):
                 raise ValueError("Tick revision between cases")
@@ -73,8 +73,8 @@ def simulate(tag, events, data, hashes, plans=None):
                 raise ArithmeticError("Costs")
             s["missing"] = sum(c["missing_ticks"] for c in result["counters"].values())
             print(tag,stress,s,flush=True)
-            dump(OUT/f"{tag}{stress}.json",result)
-            dump(OUT/("ticks.json" if tag in ("A","B","trend") else tag+"-ticks.json"), hashes)
+            dump(dest/f"{tag}{stress}.json",result)
+            dump(dest/("ticks.json" if tag in ("A","B","trend") else tag+"-ticks.json"), hashes)
     finally:
         ev.OCT=old
         m.shutdown()
@@ -109,7 +109,7 @@ def controls():
     simulate("B",b,data,hashes)
     simulate("trend",a,data,hashes)
 
-def features(data):
+def features(data,begin=INC,limit=LIMIT):
     """Regime inputs at decision close. Last column codes the reporting group."""
     cat,bars,meta,x,y,ts,valid=data
     extra=np.zeros((len(x),10),np.float32)
@@ -122,6 +122,8 @@ def features(data):
         spread=p*r["spread"]
         slip=2*np.maximum(1,np.ceil(r["spread"]/2))*p
         commission=2*cat[n]["commission"]/cat[n]["trade_contract_size"]*(c if cat[n]["usd_base"] else np.ones(len(c)))
+        if "charge" in cat[n]:
+            commission=cat[n]["charge"]
         if not np.allclose(spread+commission+slip,cost):
             raise ArithmeticError(n)
         ticks=r["tick_volume"]
@@ -137,7 +139,7 @@ def features(data):
         extra[off:off+len(r)]=np.clip(np.column_stack([
             direction,high,v-1,change,accel,np.sign(trend)*accel,thin,wide,
             (t%DAY)//28800-1,regime]),-8,8)
-        j=np.flatnonzero(valid[off:off+len(r)] & (t>=INC) & (t<LIMIT))
+        j=np.flatnonzero(valid[off:off+len(r)] & (t>=begin) & (t<limit))
         move=np.zeros(len(j))
         if m1 is not None:
             k=np.searchsorted(m1["time"],t[j]-60)

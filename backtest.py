@@ -645,6 +645,7 @@ def execute_eurusd_ticks(
     trailing_ticks: int | None = None,
     usd_base: bool = False,
     decision_minutes: int = 60,
+    conversion=None, margin_usd=None,
 ) -> Trade:
     """Price one H1 (optionally M5) instruction in underlying units, USD quote or USD base.
 
@@ -719,19 +720,23 @@ def execute_eurusd_ticks(
             while index < len(rollovers) and rollovers[index][0] <= tick.at:
                 index += 1
             margin = quantity * (1 if usd_base else entry.fill_price) / leverage
+        if margin_usd is not None:
+            margin=margin_usd
         while index < len(rollovers) and rollovers[index][0] <= tick.at:
             funding += rollovers[index][1 if long else 2] * quantity / 100_000
             index += 1
         unrealized = (mark - entry.fill_price) * quantity * (1 if long else -1)
-        equity = equity_usd - entry.commission - funding + quote_to_usd(unrealized, tick.bid, tick.ask, usd_base)
+        equity = equity_usd - entry.commission - funding + (conversion(unrealized,tick.at) if conversion else quote_to_usd(unrealized, tick.bid, tick.ask, usd_base))
         if equity < margin:
             raise ValueError("insufficient margin or unsupported margin event")
         if distance <= 0 or tick.at >= exit_close:
             closing = fill(tick, "SELL" if long else "BUY",
                            None if distance <= 0 else exit_close.isoformat(),
                            "tick_stop" if distance <= 0 else "tick_exit")
-            if usd_base:
+            if usd_base or conversion:
                 def converted(price_delta):
+                    if conversion:
+                        return conversion(price_delta*quantity*(1 if long else -1),tick.at)
                     return quote_to_usd(price_delta * quantity * (1 if long else -1), tick.bid, tick.ask, True)
                 gross = converted(closing.reference_price - entry.reference_price)
                 net = converted(closing.fill_price - entry.fill_price) - entry.commission - closing.commission

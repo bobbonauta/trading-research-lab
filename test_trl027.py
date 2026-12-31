@@ -5,6 +5,24 @@ from trl027_report import gate
 
 
 class ResearchTests(unittest.TestCase):
+    def test_candidate_calendar_scaler_and_fx(self):
+        from trl027 import closed_at
+        from trl041 import stats,scale,convert
+        t=np.array(["2024-02-01","2026-12-01"],dtype="datetime64[s]").astype(int)
+        np.testing.assert_array_equal(closed_at(t,"MN1"),
+            np.array(["2024-03-01","2027-01-01"],dtype="datetime64[s]").astype(int))
+        x=np.zeros((100,106),np.float32)
+        x[0,98:100]=[1,10]
+        x[-1,98:100]=[1,800]
+        s=scale(x,*stats(x,np.arange(100)<99))
+        self.assertEqual(s[0,98],1)
+        self.assertEqual(s[0,99],0)
+        self.assertFalse(s[1:99,98:].any())
+        q={"A":(2.,3.),"B":(4.,5.)}
+        legs=[("A",True),("B",False)]
+        self.assertAlmostEqual(convert(1.,legs,q.get),.4)
+        self.assertAlmostEqual(convert(-1.,legs,q.get),-.75)
+
     def test_calendar_preflight(self):
         from trl027_audit import preflight, DAY, CONTROL, VALIDATION, RESERVED
         days=CONTROL+np.arange(90)*DAY

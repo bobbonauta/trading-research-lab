@@ -80,19 +80,20 @@ def synchronized(m):
     raise ConnectionError("Stale server clock")
 
 
-def recent(m,n,tf,start,end):
+def recent(m,n,tf,start,end,*,context=False):
+    from trl027 import closed_at
     sec=TF[tf]*60
-    if not sec or end-start<sec:
+    if (not context and not sec) or (sec and end-start<sec):
         return None
-    if not START<=start<end<=END or end>now():
+    if not (0 if context else START)<=start<end<=END or end>now():
         raise ValueError("Window")
     # Read a rolling tail. A later tick/bar is evidence of closure only.
-    size=int((now()-start)//sec)+3
+    size=int((now()-start)//(sec or 28*86400))+3
     r=m.copy_rates_from_pos(n,getattr(m,"TIMEFRAME_"+tf),0,min(size,99999))
     if r is None or not len(r) or m.last_error()[0]!=1:
         return None
     t=r["time"]
-    return clean(r[(t>=start)&(t+sec<=end)])
+    return clean(r[(t>=start)&(closed_at(t,tf)<=end)])
 
 
 def transition(o,stamp,fp):
@@ -159,7 +160,7 @@ def forecasts(m,cat,t,ref,live,parent,version):
     for n,r in sorted(rows.items()):
         if HALT or STOP.exists() or now()-t>=275: break
         try:
-            src={k:recent(m,n,k,max(START,t-max(3600,TF[k]*60*25)),t)
+            src={k:recent(m,n,k,max(START,t-max(3600,(TF[k]*60 or 32*86400)*25)),t)
                  for k in TF if k!="M5"}
             z,_,_,vol,cost=features(n,cat[n],r,cross,sources=src,origin=origin)
             economic=cat[n]["tier"]=="A"

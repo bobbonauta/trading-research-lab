@@ -49,11 +49,17 @@ def load(n,v,tf):
     return r
 
 
-def align(r,tf,t,point):
+def closed_at(a,tf):
+    if TF[tf]:
+        return a+60*TF[tf]
+    return (a.astype("datetime64[s]").astype("datetime64[M]")+1).astype("datetime64[s]").astype("int64")
+
+
+def align(r,tf,t,point,*,strict=False):
     if r is None or not len(r):
         return np.zeros((len(t),8),np.float32)
     a=r["time"]
-    close=a+60*TF[tf] if TF[tf] else (a.astype("datetime64[s]").astype("datetime64[M]")+1).astype("datetime64[s]").astype("int64")
+    close=closed_at(a,tf)
     j=np.searchsorted(close,t,side="right")-1
     o,h,l,c=(r[k] for k in ("open","high","low","close"))
     width=np.maximum(h-l,point)
@@ -61,11 +67,15 @@ def align(r,tf,t,point):
         (np.minimum(o,c)-l)/width,width/rolling(width,12),np.log(c/lag(c,3)),
         np.log(c/lag(c,12)),(c-rolling(c,12))/rolling(width,12)],1)
     out=value[j]
+    if strict:
+        out[j<12]=0
+        if tf=="M1":
+            out[close[j]!=t]=0
     out[(j<0)|((t-close[j])>(TF[tf]*60 if TF[tf] else 32*86400))]=0
     return out.astype(np.float32)
 
 
-def features(n,v,r,cross,*,sources=None,origin=START):
+def features(n,v,r,cross,*,sources=None,origin=START,strict=False):
     t=r["time"]+300
     p=v["trade_tick_size"]
     o,h,l,c=(r[k] for k in ("open","high","low","close"))
@@ -79,9 +89,19 @@ def features(n,v,r,cross,*,sources=None,origin=START):
     slip=np.maximum(1,np.ceil(r["spread"]/2))*p
     conv=c if v["usd_base"] else 1
     cost=spr+2*slip+2*v["commission"]*conv/v["trade_contract_size"]
+    if "charge" in v:
+        cost=spr+2*slip+v["charge"]
+        conv=v["conversion"]
     mu=cross[(t-origin)//300]
     var=lambda x:np.maximum(rolling(x*x,36)-rolling(x,36)**2,0)
     corr=(rolling(mu*ret,36)-rolling(mu,36)*rolling(ret,36))/np.sqrt(var(mu)*var(ret)+1e-24)
+    if strict and len(t)>=36:
+        # Keep low-variance correlations independent of the discarded prefix.
+        def center(v):
+            a=np.lib.stride_tricks.sliding_window_view(v,36)
+            return a-a.mean(1,keepdims=True)
+        a,b=center(mu),center(ret)
+        corr[35:]=(a*b).mean(1)/np.sqrt((a*a).mean(1)*(b*b).mean(1)+1e-24)
     cont=t-lag(t,11)==11*300
     vals=[ret,ret-lag(ret),vol/c,(c-hi)/vol,(c-lo)/vol,(h>hi)&(c<hi),(l<lo)&(c>lo),
           (c-lo)/np.maximum(hi-lo,p),spr,spr/vol,slip/vol,cost/vol,np.log1p(r["tick_volume"]),
@@ -92,7 +112,7 @@ def features(n,v,r,cross,*,sources=None,origin=START):
     for tf in TF:
         src=r if tf=="M5" else (sources.get(tf) if sources is not None else
                                 load(n,v,tf) if tf in v["bars"] else None)
-        parts.append(align(src,tf,t,p))
+        parts.append(align(src,tf,t,p,strict=strict))
     x=np.concatenate(parts,1)
     y=np.zeros((len(t),2,5),np.float32)
     valid=cont & (t+3600<SEP) & (r["spread"]>=0)

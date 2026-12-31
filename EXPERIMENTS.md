@@ -2323,3 +2323,63 @@ Base bd94251, unica campagna di sviluppo. EXP-043 attivo al checkpoint 516, into
 M1 Bid da tick con variazione Bid, confronto OHLC nativo entro mezzo tick e verifica delle aggregazioni rispetto a M5. Nessuna interpolazione. Contesto minimo 12 M5 continue, warmup esteso per correlazione, 13 chiusure per timeframe altrimenti maschera neutra. Paniere fisso originario a denominatore costante, contributo assente nullo. Parità caratteristiche a input identici atol 1e-5 e rtol 1e-5. Indicatori binari 0/1, continue standardizzate sul solo fit valido con clipping 8, missing neutro. Esiti confermati dopo barra aggiuntiva, purga ai confini. Fit ordinato multioutput AdamW 0,001, batch 2048, clip 1, pesi perdita come EXP-045 (1,1,0,5 per classe, netto, escursioni). Monitor loss media, progresso minimo 0,001, pazienza 10, massimo 100 epoche, ritorno al migliore prima del flusso giornaliero. Salvataggio e ripristino obbligatori. Confronto appaiato anche con disponibilità originaria mascherando i dati recuperati, solo diagnostica. Prospettico candidato in osservazione distinta, riletture classificate replay.
 
 Calibrazione, selezione, sessioni, capitale, stop, esposizione, motore tick, stress e gate invariati EXP-045, nessun overnight non verificato. Benchmark e liquidità già misurati sullo stesso periodo. Nessuna promozione senza verifica indipendente. Rendicontare dati mancanti, revoche e cause non identificabili, sei percorsi incerti senza revisione retroattiva. Solo sorgenti e aggregati pubblici. STOP TRL-041.
+
+### TRL-041 / EXP-046 — collaudo, 31 dicembre 2026
+
+**Perimetro.** Protocollo 7064b90 sopra bd94251, main pulito all'avvio. EXP-043 resta il processo attivo. EXP-045 D resta il riferimento economico A. L'archivio delle sue previsioni ha superato la verifica di identità delle caratteristiche originali, dei nomi, dei tempi e delle decisioni valide. Dati di sviluppo riutilizzati, nessuna validazione indipendente. Nessun ordine. Tutte le cifre monetarie sono USD simulati.
+
+**Acquisizione.** MaxBars 100.000 confermato da terminale e configurazione. Il percorso originario richiedeva da gennaio, ripiegava sulla coda e source() non superava la cache. Sui 46, in 3.840 finestre prima della coda utile, copy_rates_range ha restituito complessivamente 3.840 righe, zero dentro gli intervalli. Nessuna prova che la profondità server coincida con quella locale. Frammento [Charts] MaxBars=1000000 predisposto solo per MT5-TRL, non applicato. Dai 799.537.726 tick interrogati, 10.589.715 M1 aggiunte filtrando aggiornamenti Bid, ordine, prezzi e aggregati OHLC M5. Sovrapposizione nativa 124.602, corrispondenze OHLC 124.584, volume tick 124.581, spread 110.782. Solo OHLC M1 entrano nei segnali. Nessun costo da spread ricostruito. Nessuna interpolazione. L'M1 esatto sull'ultimo minuto di ogni M5 grezza copre 137.454/269.824 a gennaio e 156.512/158.761 a settembre parziale. Copertura incompleta soprattutto nel primo trimestre.
+
+**Rappresentazione.** Un solo percorso per i 106 ingressi e i 9 valori di regime. Denominatore del paniere fisso a 46. Dodici M5 consecutive per la decisione, rendimento a 12 periodi da 13 chiusure, correlazione a 36 rendimenti, liquidità a 48, volatilità relativa su 96 valori di range mobile a 12. Coda nominale M5 di 150 intervalli per il contesto, finestre parziali all'inizio. Nessun gradiente sulle barre di solo contesto. MN1 chiude al primo del mese seguente. Il vecchio recent escludeva la durata zero e START tagliava il contesto. Lo schema precedente resta per il processo in esercizio. Il candidato usa tempi nominali server, riscontro orologio +2/+3, barre chiuse, sessioni e controllo intraday EXP-045. Festività, DST storica e variazioni contrattuali non certificate puntualmente. Nessuna simulazione overnight. Verificate 148 sequenze a prefisso troncato sulle 106 colonne entro le tolleranze registrate. La parità sul medesimo input non certifica identità fra feed di date diverse.
+
+**Normalizzazione e disponibilità.** Percentuali prima → dopo su 1.142.666 decisioni fit, 457.286 replay e 1.485 osservazioni appaiate al checkpoint 569. Nel fit la colonna iniziale ricostruisce la disponibilità dell'archivio EXP-045 sul periodo comune. Lo 0,92% riportato per lo scaler originale usa un campione diverso. I valori dopo sul flusso MT5 sono riletture diagnostiche. Una maschera richiede ora storia sufficiente, M1 anche la chiusura esatta. La copertura può quindi diminuire.
+
+|TF|Fit %|Replay %|MT5 %|
+|---|---:|---:|---:|
+|MN1|76,98 → 90,67|100 → 96,96|0 → 98,72|
+|W1|95,10 → 95,91|99,73 → 98,47|0 → 100|
+|D1|86,88 → 86,90|86,97 → 86,65|2,90 → 100|
+|H8|96,18 → 96,19|96,19 → 96,19|87,88 → 100|
+|H4|98,42 → 98,42|98,28 → 98,28|100 → 100|
+|H1, M30, M15|100 → 100|100 → 100|100 → 100|
+|M5|100 → 99,996|100 → 100|100 → 100|
+|M1|0 → 62,51|1,22 → 98,59|99,66 → 98,25|
+
+Differenza media assoluta tra medie delle 106 colonne replay/MT5 da 0,5820 a 0,1858 nelle rispettive coordinate. Per la maschera M1 da +7,970 a −0,0034, ora in unità binarie. Clipping invariato a 8, saturazione replay da 0,231% a 0,068%, MT5 da 2,896% a 0,067%. Restano differenze di mercato e di copertura. I dati tick hanno una misura separata di sovrapposizione e percorso, senza maschera neurale dedicata.
+
+**Revisioni ed esecuzioni.** Prime 399 anomalie dal registro append-only rilette al checkpoint 557. Solo input 229, solo esito 108, entrambi 7, non più riproducibili 55. Tra i 236 input divergenti, 198 volumi e 38 spread, nessuna differenza rilevata nei rendimenti e nella chiusura verificati. Nessun errore di classe economica rilevato. Una revisione prima della stabilità. 291 revoche dopo la ripartenza, associazione temporale insufficiente per attribuire causalità. Impronte dei target prive dei singoli valori originari, impossibile ripartire con certezza per ritardo, correzione broker o barra incompleta. Le conte per timeframe di barre revisionate restano sconosciute. La candidata sigilla gli input effettivi dell'intera sequenza, incluso il paniere trasformato e il regime, riesamina le dipendenze e richiede due letture distinte di almeno 60 secondi per consolidare l'esito. Non apprende dalle riletture. Rebuild e revoche del laboratorio precedente restano separati, senza migrazione retroattiva.
+
+Riletti i sei casi LONG EXP-045, due XTIUSD e quattro XBRUSD. Stessi hash giornalieri, nessun tick dentro i sei vuoti di 61,448–93,009 secondi. Penalità complessiva −59,75, nessuna rettifica. Le 23 operazioni ricostruibili valgono −10,95. Identificativi, ingresso, quantità, stop, intervalli e costi restano privati.
+
+**Training.** Stessa Economic con GRU 32, inizializzazione nuova, 2.586.842 righe, 2.516.530 decisioni prima del limite esclusivo. Fit 6.840.773 coppie decisione-orizzonte per epoca, monitor 1.842.648, progressione 6.659.118. 48 epoche, minimo monitor 5,0420 alla 38ª da 9,2423, loss fit 4,7007 alla 38ª da 8,7068. Alla 48ª fit 4,6039 e monitor 5,0768 indicano sovradattamento. Norma media per epoca prima del clipping tra 0,793 e 2,716. AdamW 27.465 passi eseguiti inclusi i 5.540 scartati, 21.925 conservati di cui 873 progressivi. RTX 4070 SUPER, 40% totale osservato durante il fit, picco allocato dal processo 1,69 GiB. Circa 205 s per le epoche, 304 s incluse preparazione e progressione fino al ripristino. Inferenza identica prima e dopo ricarica. Monitor finale 4,9325 ma sui primi 1.024 esempi fit il Brier 60m peggiora 0,300 → 0,340 e MAE 2,61 → 2,78. Possibile dimenticanza locale. Nessuna selezione sui rendimenti.
+
+|Minuti|Fit|Maturi confronto|Bilanciata A → B|Brier A → B|MAE A → B|
+|---:|---:|---:|---:|---:|---:|
+|15|1133927|454411|0,5430 → 0,5353|0,3159 → 0,3179|2,788 → 2,993|
+|30|1125398|451716|0,5541 → 0,5513|0,3476 → 0,3484|3,119 → 3,304|
+|60|1108695|446519|0,5598 → 0,5588|0,3828 → 0,3810|3,657 → 3,795|
+|120|1076035|436589|0,5603 → 0,5596|0,4141 → 0,4148|4,401 → 4,587|
+|240|1012152|417519|0,5552 → 0,5558|0,4522 → 0,4522|5,633 → 5,896|
+|480|890510|381582|0,5473 → 0,5434|0,4972 → 0,4901|7,753 → 8,117|
+|1440|494056|264459|0,5125 → 0,5305|0,5673 → 0,5258|12,809 → 13,246|
+
+**Classificazione 60m.** Ordine SHORT, FLAT, LONG. Righe reali, colonne previste. MAE sui due ritorni netti in unità di volatilità. ECE sulla fiducia massima in dieci intervalli.
+
+- Storico A [[34294,21774,43337],[11670,220697,15073],[34802,20771,44101]], B [[31262,22271,45872],[10170,221741,15529],[31282,21961,46431]]. ECE 0,0247 → 0,0101. Precisione SHORT 42,46% → 42,99%, richiamo 34,50% → 31,45%. F1 SHORT 0,381 → 0,363. Ipotesi congiunta respinta.
+- Coppie MT5 registrate da EXP-043 adattiva [[0,34,254],[0,440,473],[0,67,217]], replay B [[146,108,34],[82,793,38],[129,94,61]]. Brier 0,7200 → 0,4030, MAE 6,679 → 3,820, bilanciata 0,4153 → 0,5301, ECE 0,2975 → 0,0376. SHORT corretti 146 su 357, LONG corretti 61 su 133. Senza M1 344 SHORT, senza MN1/W1/D1 422. Sul sottoinsieme precedente di 1.442 coppie il candidato produce 356 SHORT con M1, 344 senza. Le osservazioni candidate già note sono replay, il controllo operativo a due orizzonti non è EXP-045 D.
+
+**Economia di sviluppo sui 46.** 10.000 USD simulati, 0,10% per posizione e 0,50% aggregato, massimo cinque, stessi criteri e stress EXP-045. Il confronto mascherato limita la disponibilità all'inferenza, inclusa la conferma M1, senza riaddestrare. Non isola causalmente il solo effetto dello scaler.
+
+|Caso|Segnali|Trade|Netto|Costi|PF|DD %|Media|
+|---|---:|---:|---:|---:|---:|---:|---:|
+|A|176|29|−70,71|26,26|0,474|0,802|−2,44|
+|A stress|176|29|−81,04|39,93|0,426|0,875|−2,79|
+|B|39|24|−26,42|8,58|0,616|0,430|−1,10|
+|B stress|39|24|−30,91|13,44|0,568|0,457|−1,29|
+|B mascherata|1|1|+4,88|0,40|n.d.|0,016|+4,88|
+
+A 28 LONG e 1 SHORT. B solo LONG a 15m, XRPUSD 17 per −38,62, US30 3 per −7,31, XAUUSD 3 per +21,12, USTEC 1 per −1,62. Nessun altro ingresso. Tre giorni attivi, due superamenti del rischio, un percorso incerto US30. Escludendo i percorsi incerti B perde 16,46 contro 10,95 di A su 23 operazioni ciascuna, composizioni diverse. Il miglioramento totale dipende dalle penalità. B mascherata ha solo USTEC a 30m, +4,68 sotto stress. Nessun superamento dei criteri statistici.
+
+**Estensione separata.** Catalogo 7.682, 46 originali e 62 su 67 ulteriori strumenti con almeno una decisione valida, 108 complessivi. UKCocoa_H7, UKCocoa_K7, XAUCNH e XAUHKD senza M5 utile, GAUCNH senza percorso di margine. Sulle 62 serie 2.862.265 barre M5, 2.781.096 decisioni prima del limite e 2.979.245 coppie mature nel confronto. Primo passaggio privo di M1 conservato come diagnostica. Recuperate 10.974.868 M1 aggiuntive fra native e ricostruite, verifica OHLC 135.923/135.964. CA60 verificato sulla prima settimana comune dopo sovrapposizione iniziale vuota. M1 485.751/488.997 nel confronto. Quotazioni di conversione di contesto da barre M5 chiuse sincronizzate con Ask stimato dallo spread di barra, tassi di margine contrattuali assunti costanti, conversione di esecuzione prevista su tick Bid/Ask osservabili entro 60 s. Pesi giornalieri precedenti alle decisioni. Brier 60m 0,5591 senza M1 e 0,5565 dopo. Zero segnali ammessi in entrambi i casi. Nessun riscontro di esecuzione cross a mercato storico, nessuna prova di redditività.
+
+**Riproducibilità e stato.** In trl041, con gli archivi locali verificati, cross_history, warmup, recover sui due gruppi, uncertain e revisions, fit una sola volta, comparison sui due gruppi, observe, report e month_report. lab.py --observe046 esegue una rilevazione in sola osservazione. Archivio privato 046 con quality.csv, symbols.csv, periods.csv, attribution.csv, distribuzioni before/after, paired-live, matrici e metriche per classe nei file scores, traiettoria in fit.json. Solo aggregati nel registro. 131 test superati. EXP-043 dal checkpoint 516 al 606, 36.362 passi AdamW, 12.908 previsioni, 8.992 consolidate, 424 revocate. Due emissioni candidate per 44 e 45 strumenti su sette orizzonti, 623 esiti pendenti all'ultima rilettura candidata. Nessuna promozione. Algo Trading disattivato, zero posizioni e ordini al controllo. Stato tecnico completato con limiti documentati, ipotesi economica respinta, robustezza fuori campione non verificata. STOP TRL-041.

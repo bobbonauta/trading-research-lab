@@ -150,3 +150,26 @@ def acquire():
 
 if __name__=="__main__":
     acquire()
+
+
+def bid_minutes(ticks, point, dtype):
+    """Native Bid bars. Count Bid updates only, leave no-trade volume at zero."""
+    if ticks is None or not len(ticks):
+        return np.empty(0,dtype)
+    if np.any(np.diff(ticks["time_msc"])<0):
+        raise ValueError("Tick order")
+    q=ticks[(ticks["flags"]&2)!=0]
+    if not len(q):
+        return np.empty(0,dtype)
+    minute=q["time"]//60
+    j=np.r_[0,np.flatnonzero(np.diff(minute))+1]
+    result=np.zeros(len(j),dtype)
+    result["time"]=minute[j]*60
+    b=q["bid"]
+    result["open"]=b[j]
+    result["high"]=np.maximum.reduceat(b,j)
+    result["low"]=np.minimum.reduceat(b,j)
+    result["close"]=b[np.r_[j[1:],len(b)]-1]
+    result["tick_volume"]=np.diff(np.r_[j,len(b)])
+    result["spread"]=np.rint(np.minimum.reduceat(q["ask"]-b,j)/point)
+    return result[(result["low"]>0)&(result["spread"]>=0)]
