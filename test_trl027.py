@@ -134,6 +134,35 @@ class ResearchTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"Insufficient mature"):
                 outcomes(None,block,{})
 
+    def test_045_same_day_outcomes_do_not_influence_selection(self):
+        from trl040 import calibration, INC, CAL, DAY
+        t=np.arange(INC,CAL+DAY,3600)
+        n=len(t)
+        zero=np.zeros(n,int)
+        df=np.rec.fromarrays([t,t//DAY,zero,zero,zero,zero,zero],
+                             names="t,day,s,regime,m1,thin,wide")
+        z=np.tile([0.,0.,2.,1.,-1.,2.,1.],(n,1))
+        y=np.tile([2.,1.,-1.,2.,1.],(n,1))
+        due=t+3900
+        a=calibration(df,60,z,y,due,[0])
+        y[due>=CAL]=0
+        b=calibration(df,60,z,y,due,[0])
+        self.assertTrue(np.isfinite(a["score"]).any())
+        np.testing.assert_array_equal(a["score"],b["score"])
+        self.assertTrue(np.isneginf(a["score"][t<CAL]).all())
+
+    def test_045_horizon_discontinuity(self):
+        from trl040 import targets, INC, H
+        t=np.arange(310)*300+INC
+        t[100:]+=300
+        r=np.rec.fromarrays([t,t*0+1,t*0+2,t*0+1],names="time,close,high,low")
+        d=np.rec.fromarrays([[0,0],[0,101],[0.,0.],[1.,1.]],names="s,i,cost,vol")
+        y,due=targets((None,{"X":r}),d)
+        self.assertEqual(due[0,0],INC+1500)
+        self.assertEqual(y[0,0,3],1.)
+        self.assertGreater(due[0,H.index(1440)],INC+86400*2)
+        self.assertEqual(due[1,H.index(60)],t[101]+4200)
+
     def test_044_maturity_and_purge(self):
         from trl039 import mature, CAL, DAY
         t = CAL + np.arange(-1, 300)*300

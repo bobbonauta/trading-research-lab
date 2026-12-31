@@ -135,7 +135,7 @@ def group(v):
     return v["path"].split(chr(92))[0]
 
 
-def simulate(events,cat,bars,quotes,baseline,stress,trail):
+def simulate(events,cat,bars,quotes,baseline,stress,trail,*,plans=None):
     counters={n:Counter(dict.fromkeys(KEYS,0)) for n in bars}
     book=[]; active={}; balance=10000.; peak=balance; dd=0.; maximum=0
     times=sorted(events)
@@ -159,7 +159,8 @@ def simulate(events,cat,bars,quotes,baseline,stress,trail):
         return equity
     for t in times:
         equity=settle(t)
-        for n,e in sorted(events[t].items()):
+        priority = (lambda pair: -plans.get((t,pair[0]),(0,0))[1]) if plans is not None else None
+        for n,e in sorted(events[t].items(),key=priority):
             c=counters[n];c["available"]+=1
             side=e[int(baseline)]
             if not e[4]:
@@ -175,7 +176,8 @@ def simulate(events,cat,bars,quotes,baseline,stress,trail):
                 c["edge"]+=1
                 continue
             v=cat[n]; risk=min(10000.,equity)*.001
-            end=min(exits[t,n],(t//86400+1)*86400-300,OCT-300)
+            deadline = t+60*plans[t,n][0] if plans is not None else exits[t,n]
+            end=min(deadline,(t//86400+1)*86400-300,OCT-300)
             if len(active)>=5 or risk<=0 or risk+sum(p["risk"] for p in active.values())>5*risk+1e-8:
                 c["risk"]+=1;continue
             if end<=t:
@@ -260,6 +262,10 @@ def simulate(events,cat,bars,quotes,baseline,stress,trail):
                  seconds=float(finish-ms[0]/1000),net=float(net),gross=float(net+total),costs=float(total),
                  risk=float(q*unit),margin=float(margin),uncertain=not trade,marks=marks,
                  stop=bool(trade and trade.exit.reason=="tick_stop"),trend=baseline,dd=0.)
+            if net < -q*unit-1e-8:
+                active[n]["breach_reason"]=("uncertain path penalty" if not trade else
+                    "stop overshoot" if active[n]["stop"] else "exit price or conversion")
+                active[n]["excess"]=-net-q*unit
             c["entries"]+=1;maximum=max(maximum,len(active))
     settle(OCT)
     stats=metrics(book);stats["dd"]=dd
