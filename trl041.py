@@ -416,6 +416,8 @@ def prepare(names=NAMES,*,live=None,scaler=None,diagnose=True):
         fxvalid=np.ones(len(t),bool)
         if live_mode:
             src=feed[n].copy()
+            if n not in NAMES:
+                fxvalid=currency_context(n,v,bars,t)
         elif original:
             for tf in TF:
                 a=archive(n,tf)
@@ -467,7 +469,7 @@ def prepare(names=NAMES,*,live=None,scaler=None,diagnose=True):
     if scaler is None:
         scaler=stats(x,valid&(ts<FIT))
     split="live" if live_mode else "main" if original else "cross"
-    dump(OUT/f"{split}-coverage.json",report)
+    if not live_mode or original: dump(OUT/f"{split}-coverage.json",report)
     if diagnose:
         parent=prev.parent()
         baseline=prev.prepare(parent)
@@ -718,14 +720,14 @@ def month_report():
         writer.writerows(rows)
 
 
-def live_feed(begin,stop):
+def live_feed(begin,stop,*,names=NAMES,terminal=None):
     from trl027 import TF,closed_at
     from trl034 import clean
     from trl038 import recent
-    m=connect()
+    m=terminal or connect()
     try:
         feed={}
-        for n in NAMES:
+        for n in names:
             row={}
             for tf,v in TF.items():
                 span=(v*60 or 32*DAY)
@@ -738,7 +740,7 @@ def live_feed(begin,stop):
             feed[n]=row
         return begin-150*300,stop+1,feed
     finally:
-        m.shutdown()
+        if terminal is None:m.shutdown()
 
 
 def restore():

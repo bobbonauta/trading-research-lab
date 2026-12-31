@@ -135,7 +135,7 @@ def group(v):
     return v["path"].split(chr(92))[0]
 
 
-def simulate(events,cat,bars,quotes,baseline,stress,trail,*,plans=None):
+def simulate(events,cat,bars,quotes,baseline,stress,trail,*,plans=None,trace=None):
     counters={n:Counter(dict.fromkeys(KEYS,0)) for n in bars}
     book=[]; active={}; balance=10000.; peak=balance; dd=0.; maximum=0
     times=sorted(events)
@@ -157,11 +157,20 @@ def simulate(events,cat,bars,quotes,baseline,stress,trail,*,plans=None):
         peak=max(peak,equity)
         dd=max(dd,1-equity/peak)
         return equity
+    previous={}
+    def record(n,c):
+        if n in previous:
+            t,old=previous.pop(n)
+            trace[t,n]=next(k for k in ("entries","open","correlation","risk","minimum","spread","margin","insufficient","missing_ticks") if c[k]>old[k])
     for t in times:
         equity=settle(t)
         priority = (lambda pair: -plans.get((t,pair[0]),(0,0))[1]) if plans is not None else None
         for n,e in sorted(events[t].items(),key=priority):
-            c=counters[n];c["available"]+=1
+            c=counters[n]
+            if trace is not None:
+                record(n,c)
+                if e[int(baseline)]: previous[n]=(t,c.copy())
+            c["available"]+=1
             side=e[int(baseline)]
             if not e[4]:
                 c["insufficient"]+=1
@@ -289,6 +298,7 @@ def simulate(events,cat,bars,quotes,baseline,stress,trail,*,plans=None):
                     "stop overshoot" if active[n]["stop"] else "exit price or conversion")
                 active[n]["excess"]=-net-q*unit
             c["entries"]+=1;maximum=max(maximum,len(active))
+    for n in list(previous): record(n,counters[n])
     settle(OCT)
     stats=metrics(book);stats["dd"]=dd
     daily=Counter();groups=defaultdict(Counter)

@@ -92,10 +92,19 @@ if __name__ == "__main__":
     elif sys.argv[1:]==["--observe046"]:
         from trl041 import observe
         observe()
+    elif sys.argv[1:]==["--candidate"]:
+        from trl042 import run
+        run()
     elif sys.argv[1:]==["--stop"]:
         from trl038 import stop
         stop()
+        if (ROOT/"047").exists(): (ROOT/"047/stop").touch()
     elif not sys.argv[1:]:
+        import subprocess
+        from pathlib import Path
+        if (ROOT/"047/memory.pt").exists():
+            subprocess.Popen([sys.executable,"-B","-u",str(Path(__file__).resolve()),"--candidate"],
+                creationflags=subprocess.CREATE_NO_WINDOW,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         from trl038 import run
         run()
     else:

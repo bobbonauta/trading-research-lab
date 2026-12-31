@@ -285,7 +285,7 @@ def economic():
     np.savez_compressed(OUT/"multi.npz",D=z,identity=digest(data[3].tobytes()))
 
 
-def calibration(df,h,pred,target,due,categories):
+def calibration(df,h,pred,target,due,categories,*,audit=None):
     """As-of daily statistics. No eligibility or score from a later day."""
     p=probabilities(pred)
     side=p.argmax(1)
@@ -340,8 +340,12 @@ def calibration(df,h,pred,target,due,categories):
         est[j]=edge
         err=np.bincount(key[past],weights=(observed[past]-expected[past])**2,minlength=30)
         error[j]=np.sqrt(err[k]/np.maximum(1,counts[sl].sum(0)[k]))
-        status[j]=np.select([side[j]==1,~intraday[j],~enough[k],vote[k]!=side[j],low[k]<=0,
-                             ~stable[k],edge<=0,expected[j]<=0,(side[j]-1)*df.m1[j]<0],
+        filters=[side[j]==1,~intraday[j],~enough[k],vote[k]!=side[j],low[k]<=0,
+                             ~stable[k],edge<=0,expected[j]<=0,(side[j]-1)*df.m1[j]<0]
+        if audit is not None:
+            for code,flag in zip((2,3,1,4,5,6,7,8,9),filters):
+                audit[j,code]=flag
+        status[j]=np.select(filters,
                             [2,3,1,4,5,6,7,8,9],default=0)
         value=np.minimum(expected[j],edge)/(risk[j]+error[j])
         score[j]=np.where(status[j]==0,value/(1.+df.thin[j]+df.wide[j]),-np.inf)

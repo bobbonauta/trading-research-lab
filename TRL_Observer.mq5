@@ -1,6 +1,6 @@
 // TRL-038 diagnostic reader. No execution functions.
 #property strict
-#property version "4.00"
+#property version "4.10"
 int lastState=-1;
 datetime lastBar=0;
 string statusText="";
@@ -47,7 +47,8 @@ void Refresh()
       lastState=state;
    }
    statusText="Laboratorio indisponibile";
-   int f=FileOpen("TRL038.txt",FILE_READ|FILE_TXT|FILE_ANSI|FILE_SHARE_READ);
+   bool dual=FileIsExist("TRL042.txt") && TimeLocal()-(datetime)FileGetInteger("TRL042.txt",FILE_MODIFY_DATE)<300;
+   int f=FileOpen(dual ? "TRL042.txt" : "TRL038.txt",FILE_READ|FILE_TXT|FILE_ANSI|FILE_SHARE_READ);
    if(f!=INVALID_HANDLE)
    {
       statusText="";
@@ -63,7 +64,7 @@ void Refresh()
       }
       else statusText+="Nessuna previsione per questo simbolo";
    }
-   Comment("TRL-038 | DEMO | SOLO DIAGNOSTICA | ORDINI DISABILITATI\n",
+   Comment("TRL-042 | DEMO | SOLO DIAGNOSTICA | ORDINI DISABILITATI\n",
            _Symbol," | Algo globale ",state ? "ON" : "OFF"," | ",TimeToString(TimeLocal(),TIME_SECONDS),
            "\n",statusText);
 }

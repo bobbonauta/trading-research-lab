@@ -2389,3 +2389,79 @@ A 28 LONG e 1 SHORT. B solo LONG a 15m, XRPUSD 17 per −38,62, US30 3 per −7,
 IN TEST. Base 9071f49 pulita e allineata. A EXP-043 osservato al checkpoint 701, B EXP-046 epoca 38 passo 21925. Ipotesi che l'aggiornamento progressivo riduca Brier e MAE rispetto ai riferimenti congelati senza deteriorare la memoria. Un solo ciclo, nessuna promozione. A invariato con richiamo e limiti originari. Per A conservare anche uno snapshot di inizio mandato, confronto con questo solo dopo lo snapshot. B riparte dalla candidata originale con AdamW e loss EXP-046. Ogni blocco di nuove etichette consolidate riceve richiamo deterministico pari al 10% arrotondato per difetto, da gennaio–aprile 2026. Verifica disgiunta maggio, stratificata per simbolo, periodo, regime, classe e orizzonte. Controllo a ogni passo. Sospensione del solo B e ritorno all'ultimo stato accettato se Brier o MAE aggregato supera del 25% il congelato o emergono valori non finiti. Conservare il rifiuto. Nessuna modifica delle soglie a posteriori.
 
 108 contratti previa verifica, 46 comuni potenziali. Sette orizzonti B, confronto diretto solo 15/60, stessa chiave, etichetta e costo. Due letture coerenti a distanza di almeno 60 secondi dopo conferma M5. Conservare emissioni originali, diagnosticare prima del gradiente e revocare le revisioni. Confronti descrittivi 24h, 7g, 30g e cumulativo con numero di istanti distinti. Nessun verdetto su finestre brevi o dipendenti. Riserva 2028 e periodi finali intatti. Diagnostica storica luglio–15 settembre 2026 su previsioni datate, luglio solo predittivo e calibrazione, agosto–15 settembre economia EXP-045/046 con regole, rischio, capitale, stress e criteri immutati. MAE, quantili, bias, contributi, filtri primari e concomitanti. Controlli di cambio senza generare trade. Successo tecnico se impronte, sequenza temporale, aggiornamenti distinti, ripresa e monitoraggio verificabili. Evidenze pendenti separate. STOP dopo TRL-042 con laboratorio attivo.
+
+#### Diagnostica storica EXP-047
+
+Replay di sviluppo sui 46 originali. 045 D e 046 B sono le due serie storiche a sette orizzonti, distinte dal confronto in diretta con EXP-043. Piani e registri delle operazioni riprodotti identici nei due scenari di costo. Nessuna nuova ottimizzazione. Luglio estende la diagnostica predittiva e alimenta la calibrazione causale a 30 giorni. Economia solo dal primo agosto al limite del 15 settembre, 46 giorni. Nessuna estensione economica indipendente dimostrata.
+
+Primo motivo esclusivo per lato (L LONG, S SHORT). Rit = rollover, N = numerosita, D = discordanza, Inf = limite inferiore, Loc = vantaggio locale, Net = rendimento previsto, Sess = chiusura, OK = ammessi prima del confronto, Corr = correlazione, Min = volume minimo, Occ = posizione aperta. Instabilita come primo motivo, parita finite, esclusioni per graduatoria, rischio e margine tutte zero. OK si ripartisce nelle ultime quattro colonne.
+
+|EXP|min|Lato|Grezzi|Rit|N|D|Inf|Loc|Net|M1|Sess|OK|Corr|Min|Occ|Trade|
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+|045|15|L|75450|435|70|14116|60829|0|0|0|0|0|0|0|0|0|
+|045|15|S|55575|449|0|19767|35331|17|10|0|0|1|0|0|0|1|
+|045|30|L|89623|991|85|17451|71096|0|0|0|0|0|0|0|0|0|
+|045|30|S|68639|1493|0|36757|30389|0|0|0|0|0|0|0|0|0|
+|045|60|L|104547|2909|351|23016|77772|236|85|1|2|175|56|17|74|28|
+|045|60|S|82939|4205|1|68958|9775|0|0|0|0|0|0|0|0|0|
+|045|120|L|115482|6682|294|20218|88288|0|0|0|0|0|0|0|0|0|
+|045|120|S|95974|9736|0|73755|12483|0|0|0|0|0|0|0|0|0|
+|045|240|L|122203|15087|664|44210|62242|0|0|0|0|0|0|0|0|0|
+|045|240|S|114551|22692|29|83203|8627|0|0|0|0|0|0|0|0|0|
+|045|480|L|132114|39948|1251|27824|63091|0|0|0|0|0|0|0|0|0|
+|045|480|S|138995|55669|1|52545|30780|0|0|0|0|0|0|0|0|0|
+|045|1440|L|173087|0|173087|0|0|0|0|0|0|0|0|0|0|0|
+|045|1440|S|160389|0|160389|0|0|0|0|0|0|0|0|0|0|0|
+|046|15|L|81980|317|0|14335|66606|554|76|53|0|39|0|3|12|24|
+|046|15|S|44244|531|0|27273|16440|0|0|0|0|0|0|0|0|0|
+|046|30|L|91242|648|30|11415|79149|0|0|0|0|0|0|0|0|0|
+|046|30|S|64496|2019|12|32813|29652|0|0|0|0|0|0|0|0|0|
+|046|60|L|108711|1395|66|30421|76829|0|0|0|0|0|0|0|0|0|
+|046|60|S|75895|5834|4|62014|8043|0|0|0|0|0|0|0|0|0|
+|046|120|L|123288|3251|124|29843|90070|0|0|0|0|0|0|0|0|0|
+|046|120|S|88470|12952|18|72753|2747|0|0|0|0|0|0|0|0|0|
+|046|240|L|112339|8342|0|39953|64044|0|0|0|0|0|0|0|0|0|
+|046|240|S|125821|27670|6|80382|17763|0|0|0|0|0|0|0|0|0|
+|046|480|L|114806|33982|15|24095|56714|0|0|0|0|0|0|0|0|0|
+|046|480|S|153136|59389|23|75024|18700|0|0|0|0|0|0|0|0|0|
+|046|1440|L|157338|0|157338|0|0|0|0|0|0|0|0|0|0|0|
+|046|1440|S|170555|0|170555|0|0|0|0|0|0|0|0|0|0|0|
+
+Filtri concomitanti separati nei report locali filters045/046. Esempio B LONG 15m, instabilita su 80168, M1 contrario su 39538, ma primo motivo M1 solo 53. Su 722617 SHORT B si fermano tutti entro il limite inferiore. Le 39 ammissioni LONG a 15m sono le sole sopravvissute. I 175 LONG 60m e lo SHORT 15m di 045 erano analogamente gli unici ammessi. Nessuna competizione effettiva fra durate. Il punteggio usa il minore fra stima e vantaggio calibrato diviso per rischio piu RMSE, penalizzato per liquidita e spread. Unita comuni di volatilita M5, scale di errore e frequenze differenti. Il vincolo intraday rende 1440m strutturalmente non calibrabile, conteggiato come campione assente. Gli altri scarti non dimostrano impossibilita di profitto.
+
+MAE su entrambe le uscite nette normalizzate. Luglio poi controllo, percentili e bias previsione meno obiettivo sul controllo. Coda = quota di errore dal p99.
+
+|EXP|min|n|Luglio|MAE|p50|p90|p95|p99|max|bias L|bias S|Coda|Brier|
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+|045|15|454411|2.7760|2.7875|0.8026|2.3701|3.5839|51.5129|1293.3567|1.6444|1.6341|0.5190|0.3159|
+|045|30|451716|3.1196|3.1193|1.0691|3.2844|4.8791|51.8180|1293.8324|1.6208|1.6156|0.4558|0.3476|
+|045|60|446519|3.7428|3.6574|1.4814|4.6394|6.8157|54.4250|1296.4314|1.6477|1.6470|0.3845|0.3828|
+|045|120|436589|4.5489|4.4014|2.0494|6.6102|9.7013|54.0160|1296.2969|1.5585|1.6363|0.3103|0.4141|
+|045|240|417519|5.7541|5.6333|2.8748|9.8476|14.5108|55.6932|1291.6553|1.4529|1.7330|0.2397|0.4522|
+|045|480|381582|7.8617|7.7530|4.2766|15.0074|22.1698|63.7713|975.3970|1.2689|2.0169|0.1783|0.4972|
+|045|1440|264459|12.9462|12.8093|7.3993|26.1029|38.5090|105.3935|975.1889|0.5483|3.5163|0.1351|0.5673|
+|046|15|454411|3.0473|2.9927|0.8455|2.2994|3.3100|63.0945|1303.3235|1.9933|1.9747|0.5219|0.3179|
+|046|30|451716|3.3717|3.3043|1.0763|3.1836|4.6235|62.3577|1303.1603|1.9460|1.9410|0.4632|0.3484|
+|046|60|446519|3.9207|3.7945|1.4451|4.5017|6.6476|62.8772|1303.8812|1.9175|1.9221|0.3944|0.3810|
+|046|120|436589|4.7845|4.5871|2.0195|6.5231|9.7870|64.4246|1304.2478|1.8981|1.9787|0.3217|0.4148|
+|046|240|417519|6.0892|5.8958|2.8541|9.9496|15.1670|68.6183|1305.6118|1.8100|2.2367|0.2515|0.4522|
+|046|480|381582|8.3456|8.1167|4.2921|15.5105|23.0329|77.0654|990.6403|1.7172|2.6964|0.1887|0.4901|
+|046|1440|264459|13.7823|13.2456|7.3772|26.7667|40.5406|114.9692|992.2324|1.2701|4.3968|0.1408|0.5258|
+
+**Diagnosi.** Le 1.966.865 etichette di luglio portano il confronto a 4.819.660 per modello. La perdita invariata somma entropia incrociata, Smooth L1 sulle due uscite nette e metà Smooth L1 sulle escursioni. Il gradiente della regressione si satura sugli estremi. I costi entrano con lo stesso segno nei due target, il movimento con segno opposto. Il rapporto costo/volatilità sulle barre M5 di controllo ha mediana 103,81 e p99 394,67 per KSMUSD, 51,84 e 324 per POLUSD. Insieme spiegano aritmeticamente 0,17856 dei 0,20525 punti di peggioramento a 15m e 0,14401 a 60m su 0,13708 totali. Forte sottostima del costo relativo nelle code, bias positivo su entrambi i lati. Il Brier migliora in alcune durate e peggiora in altre. Nessuna prova causale di scambio sistematico fra classificazione e regressione. La verifica del codice conferma indici direzionali speculari, escursione bassa per rischio LONG e alta per SHORT, prezzi di entrata e stop sul lato eseguibile, slippage avverso, conversione secondo il segno. Nessun errore di segno dimostrato.
+
+**Economia simulata.** EXP-045 −70,71 USD (PF 0,474), stress −81,04. EXP-046 −26,42 (PF 0,616), stress −30,91. Togliendo i percorsi incerti (6 e 1) i netti sono −10,95 e −16,46, campioni diversi. Nessuna redditività dimostrata.
+
+**Dati e contabilità.** MaxBars effettivo 100000. Nessuna interruzione per applicare il milione. Ultima finestra vuota prima del training ricontrollata su 22 serie senza recuperi, copertura M1 714250/1142666 (62,51%). Controlli su tick storici per 62/62 strumenti aggiuntivi, un istante valido per ciascuno, 66 tratte dirette e 58 inverse fra profitto e margine, più prova triangolare EURGBP e GBPUSD. Quantità minima, valore di un tick nei due versi, spread e margine positivo, conversioni entro 60 secondi. Commissioni di modello 3,50 USD per lato e lotto Forex/metalli, zero altrove, rapporti di margine assunti costanti. Nessuna certificazione delle tariffe storiche o della disponibilità continua. Nessuna operazione aggiunta.
+
+**Memoria.** Due insiemi disgiunti da 8192 coppie su 45 strumenti con dati, regime comprensivo di volatilità relativa. Controllo maggio Brier/MAE dall'epoca 38 prima della progressione 0,71382/3,89114 alla candidata 0,72517/3,88758. L'aumento di Brier non si accompagna a un aumento di MAE. Il controllo misura ritenzione su sviluppo già noto. Non conferma un collasso generale dai primi 1024 esempi. A conserva il controllo originario su 12 casi, molto meno rappresentativo.
+
+#### Collaudo continuo del 31 dicembre 2026, ore nominali server 14:46
+
+A dal checkpoint 701 al 759, AdamW 36371 → 36375, previsioni 14396 → 15396, consolidate e apprese 10718 → 11457 (6567 a 15m e 4890 a 60m, inclusi esempi solo di escursione), 2126 pendenti, 1389 invalide, 424 revoche. Snapshot immutabile A 705 alle 14:28:54. B da candidate.pt EXP-046 a checkpoint 19, AdamW 21925 → 21928, 2618 previsioni, 222 apprese, 2396 pendenti. Recuperate le 623 originali con verifica delle impronte, contesto e inferenza, 89 a 15m, 89 a 30m e 44 a 60m consolidate, 401 in attesa incluse tutte a 120/240/480/1440, nessuna invalidata, revocata o non verificabile. Richiamo 8+9+4. Brier/MAE memoria 0,73072/3,83782 entro limite. Arresto controllato del solo B al checkpoint 14, passo 21927 con 178 apprese e 1775 pendenti, ripresa identica in nuovo processo e successivo aggiornamento. A mai arrestato.
+
+A su 124 strumenti attivi nel proprio catalogo, B su 95/108 (45 originali e 50 ulteriori), 13 con dati insufficienti nell'ultima emissione. Primo ciclo a freddo oltre finestra, nessun recupero retrodatato. Due lettori sul terminale comune, finestre e universi diversi. Le nuove emissioni B sigillano gli ingressi, ricontrollo M5 su prefisso e percorso, revisione periodica fino a 72 ore dall'emissione. Nessuna garanzia sulle revisioni più tardive o sull'autonomia di lungo periodo. Il costo di rilettura cresce con la storia.
+
+446 chiavi comuni, 782 solo A nell'universo originario dal primo sigillo B, 2172 solo B inclusi gli altri orizzonti. Nelle finestre ancora parziali 24h/7g/30g e cumulativa i dati disponibili coincidono. Su 89 coppie a 15m da due istanti, Brier A/B 0,5392/0,3618, MAE 2,3488/1,6892, bilanciata 0,3262/0,5544, ECE 0,2086/0,0740. Su 44 coppie a 60m da un istante 0,5310/0,4460, 3,3161/2,5966, 0,3030/0,5455, 0,2251/0,1577. Solo B a 30m n=89 Brier 0,3882 MAE 2,1131. Matrici, precision, recall, F1, categorie e strumenti in scores.json locale. Tutti gli esiti B fin qui appresi derivano da emissioni della candidata congelata, quindi nessuna misura del vantaggio degli aggiornamenti. A contro lo snapshot solo dalle emissioni successive. Osservazioni dipendenti, nessun vincitore.
+
+131 test superati. Osservatore 4.10 compilato senza errori o avvisi e verificato sul grafico demo con Algo disabilitato. Avvio dal workspace con ambiente virtuale attivo tramite python -B -u lab.py, arresto comune con python -B lab.py --stop. Stati privati separati richiesti. Implementazione e ripresa B verificate, apprendimento attivo, memoria sotto osservazione. Miglioramento predittivo e vantaggio economico non dimostrati, nessuna validazione indipendente o promozione al paper trading. STOP TRL-042.
