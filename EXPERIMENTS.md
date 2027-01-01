@@ -2465,3 +2465,110 @@ A su 124 strumenti attivi nel proprio catalogo, B su 95/108 (45 originali e 50 u
 446 chiavi comuni, 782 solo A nell'universo originario dal primo sigillo B, 2172 solo B inclusi gli altri orizzonti. Nelle finestre ancora parziali 24h/7g/30g e cumulativa i dati disponibili coincidono. Su 89 coppie a 15m da due istanti, Brier A/B 0,5392/0,3618, MAE 2,3488/1,6892, bilanciata 0,3262/0,5544, ECE 0,2086/0,0740. Su 44 coppie a 60m da un istante 0,5310/0,4460, 3,3161/2,5966, 0,3030/0,5455, 0,2251/0,1577. Solo B a 30m n=89 Brier 0,3882 MAE 2,1131. Matrici, precision, recall, F1, categorie e strumenti in scores.json locale. Tutti gli esiti B fin qui appresi derivano da emissioni della candidata congelata, quindi nessuna misura del vantaggio degli aggiornamenti. A contro lo snapshot solo dalle emissioni successive. Osservazioni dipendenti, nessun vincitore.
 
 131 test superati. Osservatore 4.10 compilato senza errori o avvisi e verificato sul grafico demo con Algo disabilitato. Avvio dal workspace con ambiente virtuale attivo tramite python -B -u lab.py, arresto comune con python -B lab.py --stop. Stati privati separati richiesti. Implementazione e ripresa B verificate, apprendimento attivo, memoria sotto osservazione. Miglioramento predittivo e vantaggio economico non dimostrati, nessuna validazione indipendente o promozione al paper trading. STOP TRL-042.
+
+## TRL-043 — Ordine operativo P0 — EXP-048
+
+**1 gennaio 2027 · APPROVATO · APERTO · DA ESEGUIRE IN LOCALE**
+
+**Verifica dell'apprendimento progressivo, correzione della maturazione multiorizzonte, diagnosi dei costi estremi e monitoraggio economico continuativo della GRU.**
+
+GO ESECUTIVO IMMEDIATO per Codex locale. Questo commit registra l'ordine. Le prove e gli esiti di EXP-048 saranno registrati a seguito dell'esecuzione.
+
+Repository `bobbonauta/trading-research-lab`, branch `main`, base tecnica `22aa0d3ca30848c8a2726ea528ee47581fbcbdad`. Ambiente previsto `E:\EA Tester`, terminale dedicato MT5-TRL, ICMarketsEU-Demo in sola lettura, RTX 4070 SUPER 12 GB, Ryzen 7 5700X3D, 64 GB RAM.
+
+Leggere integralmente le direttive permanenti, EXPERIMENTS.md e il codice pertinente. Verificare HEAD, modifiche locali, processi, checkpoint, dati, eventuali ordini aperti e avanzamenti successivi. Preservare il lavoro locale. Riutilizzare lab.py, trl038.py, trl040.py, trl041.py, trl042.py, le funzioni esistenti di acquisizione e valutazione, backtest.py, TRL_Observer.mq5, archivi e registro canonico.
+
+**Obiettivo.** Misurare se gli aggiornamenti dei pesi di A e B migliorano le previsioni successive e se il vantaggio si traduce in risultati economici simulati netti. Correggere gli impedimenti tecnici dimostrati e integrare il monitoraggio continuo nel laboratorio esistente. Preservare separatamente i due modelli, gli ottimizzatori, i riferimenti congelati e le prove precedenti. Nessuna strategia alternativa, nuova rete, ripartenza da zero, modifica arbitraria dei filtri, microtest o infrastruttura parallela.
+
+### 1. Avanzamento dal precedente rapporto
+
+Confrontare l'ultima rilevazione di TRL-042 con quella effettiva del 1 gennaio 2027 o, se successiva, del momento di esecuzione. Registrare data, ora server e fuso. Riconciliare la differenza tra checkpoint A 759 nel registro e 761 nel rapporto senza presumere che si tratti della stessa rilevazione.
+
+| Modello | Checkpoint | AdamW | Previsioni | Appresi | Pendenti | Revocati |
+|---|---:|---:|---:|---:|---:|---:|
+| A, EXP-043 | 759/761 | 36.375 | 15.396 | 11.457 | 2.126 | 424 |
+| B, EXP-046/047 | 19 | 21.928 | 2.618 | 222 | 2.396 | 0 |
+
+Rilevare tempi effettivi di funzionamento, interruzioni, ripristini, stato e variazioni di tutti i contatori, inclusi invalidi e non verificabili, simboli analizzati o esclusi e motivi, sospensioni automatiche e consumo di risorse. Distinguere le chiusure festive e programmate dai malfunzionamenti. Non inventare avanzamenti nei periodi offline.
+
+### 2. Effetto effettivo degli aggiornamenti
+
+Separare le previsioni in base alla versione dei pesi al momento dell'emissione. Le prime 222 osservazioni apprese da B provengono da previsioni anteriori ai suoi aggiornamenti. Separarle dalla misura dell'effetto successivo. Sigillare le previsioni prima dell'esito. Misurare gli errori prima di usare ciascun esito consolidato per apprendere.
+
+Confrontare A progressivo con A congelato, B progressivo con B congelato e A progressivo con B progressivo. Per ogni confronto usare eventi comuni con stesso simbolo, timestamp, orizzonte, etichetta, costi e contesto confrontabili. Riconciliare coppie ammesse, escluse ed esclusive. Confronto diretto A/B solo a 15 e 60 minuti. Valutazione individuale di B a 15, 30, 60, 120, 240, 480 e 1.440 minuti.
+
+Rendicontare Brier, MAE, accuratezza bilanciata, precisione, richiamo, F1, matrice di confusione, errore di calibrazione, distribuzione LONG/SHORT/FLAT, differenze assolute e percentuali quando definite. Separare per versione, periodo, strumento, categoria e orizzonte. Mostrare 24 ore, 7 giorni, 30 giorni e cumulativo con copertura effettiva, numero di emissioni temporali distinte e dipendenze fra strumenti e finestre sovrapposte. Non assimilare il numero di etichette al numero di osservazioni indipendenti. Nessun vincitore su poche emissioni.
+
+### 3. Maturazione multiorizzonte
+
+Analizzare in `trl042.py` la funzione `inspect()`, in particolare `np.array_equal(span["time"], np.arange(u-3600,end,300))`. Misurare se la continuità assoluta impedisce la maturazione degli orizzonti superiori. Riutilizzare le correzioni di TRL-029 e successive. Distinguere sessioni chiuse, pause giornaliere, festività, weekend, guasti, assenza di quotazioni, dati incompleti e revisioni.
+
+Per ciascuno dei sette orizzonti registrare emissioni, esiti teoricamente maturabili, maturati, appresi, pendenti, esclusi, cause e copertura. Stabilire prima dell'analisi la regola per le finestre che attraversano chiusure programmate, con calendario e limiti documentati. Mantenere la durata nominale, senza convertire 24 ore di calendario in 24 ore di mercato aperto. Non interpolare prezzi o usare quotazioni successive come se fossero disponibili alla scadenza. Se manca un esito verificabile, mantenerlo distinto dai target validi. Conservare controlli di consolidamento e revoca. Consentire il contributo predittivo delle 24 ore quando verificabile. Nessuna esecuzione overnight priva di costi documentati.
+
+### 4. Costi estremi di KSMUSD e POLUSD
+
+In EXP-047 il rapporto costo/volatilità ha mediana 103,81 e p99 394,67 per KSMUSD, mediana 51,84 e p99 324,00 per POLUSD. I due simboli spiegano aritmeticamente circa l'87% del peggioramento del MAE a 15 minuti. Verificare la causa sui dati del broker.
+
+Controllare digits, point, tick size e value, dimensione del contratto, valuta di profitto, spread, commissioni, slippage, volatilità di normalizzazione, barre a escursione nulla o prossima allo zero, quotazioni obsolete e discontinuità. Verificare espressamente la conversione dello spread espresso in punti tramite il valore del punto, senza presupporre che point e tick size coincidano. Riconciliare le unità in caratteristiche, etichette, calibrazione e simulatore.
+
+Estendere il controllo a tutti gli strumenti. Ordinare i contributi al rapporto costi/volatilità e all'errore di regressione. Misurare separatamente il contributo alla loss e ai gradienti. Preservare i costi reali anche se estremi. Nessuna esclusione preventiva di KSMUSD o POLUSD, nessuna modifica della loss per nascondere gli errori.
+
+### 5. Calibrazione economica e SHORT
+
+Riconciliare le 722.617 previsioni SHORT storiche escluse. Primi motivi registrati: 350.259 discordanza, 170.618 campione insufficiente, 108.395 limite intraday, 93.345 limite statistico inferiore.
+
+Verificare costruzione delle fasce, frequenza delle classi, numerosità effettiva, giornate, distribuzione dei risultati netti, limiti inferiori, peso delle categorie, volatilità, simmetria LONG/SHORT e coerenza tra probabilità e rendimento. Quantificare se gli strumenti estremi influenzino le stime aggregate applicate ad altri mercati. Separare assenza di vantaggio, insufficienza statistica, aggregazione, rappresentazione dei costi ed errori di implementazione. Non forzare SHORT né abbassare le soglie. Documentare le eventuali modifiche metodologiche per decisione successiva. Correggere ora esclusivamente errori tecnici dimostrati.
+
+### 6. Monitoraggio economico continuativo interno
+
+Integrare nel simulatore esistente la valutazione progressiva delle previsioni realmente emesse. Nessun ordine a MT5. Registrare timestamp, versione, simbolo, direzione, probabilità, movimento, orizzonte, vantaggio e costi attesi, decisione e motivo, prezzo osservabile dopo il segnale, movimento successivo, escursioni favorevoli e avverse, risultato teorico e, quando verificabile, esecuzione simulata.
+
+Distinguere tutte le previsioni, segnali ammessi, operazioni simulabili e operazioni chiuse. Le opportunità non eseguite rimangono diagnostiche. Non sommare rendimenti teorici sovrapposti come P&L di portafoglio. Usare solo politiche esistenti compatibili con ciascun modello. Se manca una politica economica completa, dichiarare la limitazione senza inventarne una. Separare qualsiasi ricostruzione retrospettiva dal monitoraggio avviato con questo ordine.
+
+Per ciascun confronto indipendente mantenere 10.000 USD simulati, rischio pianificato 0,10% per posizione, 0,50% aggregato, massimo cinque posizioni e una per simbolo. Conservare regole di stop, uscita, correlazione, spread, slippage, commissioni, stress, vincoli e gestione delle incertezze. Nessun overnight senza condizioni documentate. Regole congelate e versione dei pesi identificata a ogni decisione. Preservare posizioni simulate e contabilità fra ripristini senza duplicazioni. Classificare gli esiti come simulazione interna prospettica, senza equipararli a paper trading operativo o a rendimenti reali.
+
+### 7. Conservazione delle conoscenze
+
+Preservare richiamo storico e controlli di memoria. Verificare la rappresentatività del controllo A rispetto a B. Rendere comparabile la diagnostica senza alterare i checkpoint, le regole di protezione o i campioni di riferimento originari. Tenere disgiunti gli esempi di richiamo e quelli di verifica. Monitorare Brier, MAE, classi e orizzonti separatamente.
+
+Avvisi informativi sul deterioramento relativo rispetto al riferimento congelato: sotto 5% normale, da 5% a meno di 10% attenzione, da 10% a meno di 15% anomalia, da 15% a 25% critico, oltre 25% applicare le protezioni esistenti di ciascun modello con le rispettive condizioni. Non uniformare automaticamente le regole di sospensione dei due modelli.
+
+### 8. Continuità e risorse
+
+Misurare RAM, VRAM, CPU, archivi, checkpoint, numero di file riletti, durata di acquisizione, maturazione e confronto, latenza rispetto alla chiusura M5. Esaminare in particolare le riletture integrali a ogni ciclo. Riutilizzare risultati consolidati e processare incrementalmente le informazioni nuove o soggette a revisione. Mantenere ricostruibili metriche e aggiornamenti in caso di revoca. Riconciliare il risultato incrementale nel collaudo integrato.
+
+Quantificare spazio occupato, crescita giornaliera osservabile e autonomia del disco solo se le misure sono sufficienti. Verificare la compatibilità dei tempi con la frequenza M5. Vietati nuovi database, copie ridondanti, aumenti arbitrari del parallelismo ed eliminazione di tick, checkpoint, pesi o prove.
+
+### 9. Storico M1
+
+Verificare MaxBars effettivo sul solo terminale MT5-TRL. Controllare se il valore predisposto di 1.000.000 sia stato acquisito dopo eventuali precedenti riavvii. Se disponibile, recuperare per incrementi la storia M1 aggiuntiva senza duplicazioni. Nessuna interruzione arbitraria del laboratorio e nessuna modifica ad altri terminali. Documentare copertura prima/dopo, barre recuperate, strumenti, spazio e limiti residui.
+
+### 10. Replay storico accelerato
+
+Riutilizzare il replay esistente per misurare gli effetti delle sole correzioni tecniche pertinenti. Preservare gli esperimenti precedenti, le regole e la causalità dei checkpoint. Non applicare pesi futuri a date precedenti. Non ripetere indiscriminatamente il medesimo backtest. Il 2027 è assegnato allo sviluppo prospettico secondo il registro. Preservare la riserva dal 1 gennaio 2028 nominale server e ogni altra finestra finale riservata. Tenere distinti risultati storici precedenti, risultati dopo correzioni, diagnostica prospettica e simulazione economica prospettica.
+
+### 11. Dashboard
+
+Aggiornare la dashboard esistente per entrambi i modelli. Mostrare stato, versione, checkpoint, passi AdamW, previsioni, appresi, pendenti, revocati, strumenti, Brier, MAE, accuratezza bilanciata, LONG/SHORT/FLAT, memoria, ultima acquisizione, ultimo aggiornamento e anomalie. Nella sezione economica simulata mostrare segnali ammessi e respinti, posizioni simulate aperte e chiuse, lordo, costi, netto, PF, drawdown, expectancy e distribuzione per orizzonte. Mostrare esplicitamente indisponibilità e campioni insufficienti. Nessun valore fittizio.
+
+### 12. Protocollo di esecuzione lineare
+
+1. **Analisi reale.** Verificare codice, processi, dati, checkpoint e avanzamento. Prima di valutare i nuovi esiti preregistrare in questo registro, sotto EXP-048, ipotesi, versioni, finestre, metriche, regole decisionali, costi, benchmark, criteri di successo, esclusione, sospensione e arresto.
+2. **Intervento completo.** Correggere le cause tecniche dimostrate, integrare monitoraggio predittivo ed economico e ottimizzare la continuità preservando entrambi i modelli.
+3. **Unico collaudo funzionale integrato.** Acquisizione → consolidamento → previsioni → maturazione multiorizzonte → apprendimento → controllo memoria → valutazione economica simulata → dashboard → rapporto conclusivo. Riutilizzare la suite tecnica esistente.
+
+Nessun microtest, sandbox isolata, branch esplorativo, script temporaneo ridondante o sotto-ordine. Risolvere gli impedimenti tecnici nel mandato. Proseguire oltre la diagnosi, la prima correzione e gli eventuali risultati negativi. A mercati chiusi completare ogni attività tecnica e storica possibile e lasciare il laboratorio in attesa automatica. Documentare le verifiche pendenti. Nessuna previsione retrodatata.
+
+### 13. Autorizzazioni e divieti
+
+Autorizzati per Codex locale: modifiche al solo Trading Research Lab, CPU e GPU locali, acquisizione gratuita dalla demo IC Markets in sola lettura, apprendimento progressivo continuativo dei due modelli, simulazione interna, correzione degli errori dimostrati, ottimizzazione delle risorse, interfaccia diagnostica, commit e push su main di codice e documentazione pubblicabili.
+
+Vietati: modifiche a Bradipo, VPS o altri terminali, trading reale, ordini demo, attivazione Algo Trading, strategie alternative, modifiche opportunistiche delle soglie, servizi a pagamento, GPU remote, cancellazione di dati o prove, pubblicazione di dati proprietari, credenziali o checkpoint, sovrascrittura reciproca dei modelli, spegnimento, sospensione o riavvio del PC.
+
+### 14. Rapporto unico e STOP
+
+Consegnare avanzamento dal rapporto precedente, stato di A e B, versioni e aggiornamenti effettivi, differenze predittive successive agli aggiornamenti, maturazione per i sette orizzonti e chiusure programmate, diagnosi KSMUSD/POLUSD, esclusioni SHORT, calibrazione, memoria, monitoraggio economico simulato, replay pertinente, consumi, crescita degli archivi, spazio e autonomia stimabile, copertura M1, dashboard, limiti residui, commit iniziale e finale, file modificati e riferimenti alle prove riproducibili.
+
+Pubblicare una sintesi aggregata nel registro canonico. Separare completamento tecnico, continuità, capacità predittiva, risultato economico e robustezza fuori campione. Nessuna promozione automatica al paper trading. Dichiarare PARZIALE o NON VERIFICATO ciò che non è dimostrato. Aggiornare EXPERIMENTS.md, eseguire commit e push su main e verificare la pubblicazione.
+
+**STOP al termine di TRL-043. Non avviare TRL-044. Lasciare il PC acceso ed entrambi i modelli in apprendimento progressivo, rispettando le protezioni automatiche e le chiusure di mercato.**
