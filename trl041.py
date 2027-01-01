@@ -377,7 +377,7 @@ def distribution(x,ix):
     return out
 
 
-def prepare(names=NAMES,*,live=None,scaler=None,diagnose=True):
+def prepare(names=NAMES,*,live=None,scaler=None,diagnose=True,persist=True):
     from trl027 import TF,closed_at,features
     from trl034 import clean
     import trl040 as prev
@@ -469,7 +469,7 @@ def prepare(names=NAMES,*,live=None,scaler=None,diagnose=True):
     if scaler is None:
         scaler=stats(x,valid&(ts<FIT))
     split="live" if live_mode else "main" if original else "cross"
-    if not live_mode or original: dump(OUT/f"{split}-coverage.json",report)
+    if persist and (not live_mode or original): dump(OUT/f"{split}-coverage.json",report)
     if diagnose:
         parent=prev.parent()
         baseline=prev.prepare(parent)

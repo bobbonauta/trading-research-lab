@@ -235,6 +235,8 @@ class Candidate:
             if t not in self.s["files"]:
                 if read(p)["version"]!=self.s["version"]:raise ValueError("Orphan")
                 self.attach(t,p)
+        trl043.sealed_history(self)
+        self.warm049=False
         print("restored",self.s["serial"],self.steps(),self.s["memory"],flush=True)
 
     def steps(self):
@@ -277,6 +279,7 @@ class Candidate:
         s["cursor"]=max(t,s["cursor"])
 
     def issue(self,m,t):
+        start049=time.perf_counter()
         legacy=[u for u in self.old["seals"] if u not in self.s["files"]]
         start=self.old["start"] if legacy else t
         allowed=[]
@@ -337,8 +340,10 @@ class Candidate:
             ids=np.array([ix[n] for n in selected])
             g=df.g[ids,None]+np.arange(-11,1)
             x,c=data[3][g],ctx[g]
+            acquired=time.perf_counter()
             frozen=infer(self.fixed,x,c)
             z=infer(self.net,x,c)
+            predicted=time.perf_counter()
             items={}
             for i,n in enumerate(selected):
                 j=ids[i]
@@ -360,7 +365,10 @@ class Candidate:
             block=dict(items=items,issued=at,x=x,c=c,z=z,frozen=frozen,
                        version=0 if old else self.s["version"],base=self.base)
             if not old:
-                from trl043 import decisions
+                from trl043 import decisions,session_count
+                block["phases"]=dict(cold=not self.warm049,acquire=acquired-start049,infer=predicted-acquired,
+                                     fresh=len(items),session=session_count(t,self.names))
+                self.warm049=True
                 decisions(self.s,block,t,self.names)
                 block["issued"]=block["decision"]
                 if block["issued"]>=t+300:continue
@@ -503,6 +511,8 @@ class Candidate:
                 fixed=None
                 if t>=self.anchor["saved"]:
                     with torch.no_grad():fixed=self.ref(a.inputs(block,self.anchor)).cpu().numpy()
+                for i,item in enumerate(block['items']):
+                    item['spr049']=float(block['x'][i,-1,8])
                 block.pop("x",None)
                 self.acache[t]=(block,fixed)
             block,fixed=self.acache[t]
@@ -537,10 +547,10 @@ class Candidate:
             if f["version"]>0:
                 records["Bnew",k].append((t,n,z,y))
                 records["Bref",k].append((t,n,f["frozen"][i,k],y))
-            if key in current:
+            if key in current and not o.get("conflict049"):
                 aobs,az,aitem=current[key]
                 if (aobs["fp"]==o["fp"] and item["prefix"]==aitem["prefix"] and
-                    np.isclose(item["cost"],aitem["cost"],atol=1e-10) and np.allclose(y,aobs["y"],atol=1e-5)):
+                    np.allclose([item[q] for q in ("close","cost","vol")],[aitem[q] for q in ("close","cost","vol")],atol=1e-10) and np.allclose(y,aobs["y"],atol=1e-5)):
                     records["pairedA",k].append((t,n,az,y))
                     records["pairedB",k].append((t,n,z,y))
         keys=set(s["ledger"])
@@ -554,7 +564,7 @@ class Candidate:
             for days in (1,7,30,0):
                 ix=t>=now()-days*DAY if days else np.ones(len(t),bool)
                 if not ix.any():continue
-                report[str(days)]=dict(**b.metrics(z[ix],y[ix]),times=len(np.unique(t[ix])),
+                report[str(days)]=dict(**b.metrics(z[ix],y[ix]),times=len(np.unique(t[ix])),days=len(np.unique(t[ix]//DAY)),
                       first=int(t[ix].min()),last=int(t[ix].max()))
             source=name[-1] if name.startswith("paired") else name[0]
             ver=np.array([versions[source,int(u)] for u in t])

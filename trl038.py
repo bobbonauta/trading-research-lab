@@ -122,6 +122,7 @@ def probabilities(z):
 
 
 def forecasts(m,cat,t,ref,live,parent,version):
+    started=time.perf_counter()
     rows={}
     skip=Counter()
     names=list(cat)
@@ -156,6 +157,7 @@ def forecasts(m,cat,t,ref,live,parent,version):
         np.add.at(count,idx[good],1)
     cross=total/np.maximum(count,1)
     items=[]
+    minutes={}
     x=[]
     for n,r in sorted(rows.items()):
         if HALT or STOP.exists() or now()-t>=275: break
@@ -164,6 +166,7 @@ def forecasts(m,cat,t,ref,live,parent,version):
                  for k in TF if k!="M5"}
             z,_,_,vol,cost=features(n,cat[n],r,cross,sources=src,origin=origin)
             economic=cat[n]["tier"]=="A"
+            if economic:minutes[n]=src["M1"]
             if not economic:
                 z[:,[11,23,24]]=0
             x.append(z[-12:])
@@ -175,6 +178,7 @@ def forecasts(m,cat,t,ref,live,parent,version):
     if not items:
         return None,dict(skip)
     block=dict(t=t,version=version,items=items,x=np.stack(x))
+    ready=time.perf_counter()
     with torch.no_grad():
         data=inputs(block,parent)
         for k,net in (("fixed",ref),("adaptive",live)):
@@ -186,6 +190,11 @@ def forecasts(m,cat,t,ref,live,parent,version):
         item["reason"]=["predictive only" if not item["a"] else
                         "FLAT" if p.argmax()==1 else "no approved execution"
                         for p in block["adaptive_p"][i]]
+    predicted=time.perf_counter()
+    from trl043 import reference_plans
+    reference_plans(block,rows,minutes,cat)
+    block['phases']=dict(acquire=ready-started,infer=predicted-ready,decision=time.perf_counter()-predicted,
+                         fresh=len(rows),session=block.pop("scheduled"))
     return block,dict(skip)
 
 
@@ -327,6 +336,8 @@ class Stream:
         self.s["skip"]=skip
         if b is None: return
         synchronized(m)
+        b["phases"]["cold"]=not hasattr(self,"warm049")
+        self.warm049=True
         b["issued"]=now()
         self.s["acquire"]=time.monotonic()-started
         if b["issued"]>=t+300:

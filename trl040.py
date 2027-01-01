@@ -299,6 +299,7 @@ def calibration(df,h,pred,target,due,categories,*,audit=None,asof=None):
     score=np.full(len(df),-np.inf)
     lower=np.full(len(df),np.nan)
     est=lower.copy()
+    category=lower.copy()
     error=lower.copy()
     status=np.zeros(len(df),np.int8)
     intraday=(df.t%DAY+h*60<=DAY-300)
@@ -338,6 +339,7 @@ def calibration(df,h,pred,target,due,categories,*,audit=None,asof=None):
             n=np.bincount(ids[past],minlength=length)[ids[j]]
             value=np.bincount(ids[past],weights=observed[past],minlength=length)[ids[j]]
             edge=(value+100*edge)/(n+100)
+            if ids is group:category[j]=edge
         est[j]=edge
         err=np.bincount(key[past],weights=(observed[past]-expected[past])**2,minlength=30)
         error[j]=np.sqrt(err[k]/np.maximum(1,counts[sl].sum(0)[k]))
@@ -351,7 +353,7 @@ def calibration(df,h,pred,target,due,categories,*,audit=None,asof=None):
         value=np.minimum(expected[j],edge)/(risk[j]+error[j])
         score[j]=np.where(status[j]==0,value/(1.+df.thin[j]+df.wide[j]),-np.inf)
     return dict(p=p,side=side,expected=expected,observed=observed,risk=risk,
-                error=error,lower=lower,estimate=est,status=status,score=score)
+                error=error,lower=lower,category=category,estimate=est,status=status,score=score)
 
 
 def schedule(df,names):
