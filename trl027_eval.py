@@ -135,9 +135,10 @@ def group(v):
     return v["path"].split(chr(92))[0]
 
 
-def simulate(events,cat,bars,quotes,baseline,stress,trail,*,plans=None,trace=None):
+def simulate(events,cat,bars,quotes,baseline,stress,trail,*,plans=None,trace=None,cutoff=None,capital=10000.,prior_peak=10000.,asof=None):
     counters={n:Counter(dict.fromkeys(KEYS,0)) for n in bars}
-    book=[]; active={}; balance=10000.; peak=balance; dd=0.; maximum=0
+    book=[]; active={}; balance=capital; peak=max(balance,prior_peak); dd=0.; maximum=0
+    cutoff=OCT if cutoff is None else cutoff
     times=sorted(events)
     future={}; exits={}
     for t in reversed(times):
@@ -186,7 +187,7 @@ def simulate(events,cat,bars,quotes,baseline,stress,trail,*,plans=None,trace=Non
                 continue
             v=cat[n]; risk=min(10000.,equity)*.001
             deadline = t+60*plans[t,n][0] if plans is not None else exits[t,n]
-            end=min(deadline,(t//86400+1)*86400-300,OCT-300)
+            end=min(deadline,(t//86400+1)*86400-300,cutoff-300)
             if len(active)>=5 or risk<=0 or risk+sum(p["risk"] for p in active.values())>5*risk+1e-8:
                 c["risk"]+=1;continue
             if end<=t:
@@ -266,7 +267,12 @@ def simulate(events,cat,bars,quotes,baseline,stress,trail,*,plans=None,trace=Non
             except ValueError as ex:
                 if str(ex)!="incomplete tick path": raise
                 trade=None
-            if trade:
+            if asof and not trade and not bad and asof<end+60 and asof-ms[-1]/1000<=60:
+                # The last tick is not a fill. Retain the open position only for
+                # this provisional view. Rebuild it from the same sealed events.
+                finish=end+60
+                net=total=None
+            elif trade:
                 finish=datetime.fromisoformat(trade.exit.fill_session).timestamp()
                 net=trade.net_pnl;total=trade.total_costs
                 if abs(trade.gross_pnl-net-total)>1e-7: raise ArithmeticError
@@ -279,7 +285,7 @@ def simulate(events,cat,bars,quotes,baseline,stress,trail,*,plans=None,trace=Non
                 net=min(-risk,adverse*q*fx_loss/(bid[k] if jpy else 1)-total)
             marks={}
             for u in range(t+300,end+1,300):
-                if u>=finish: break
+                if u>=finish or (asof and u>asof): break
                 k=max(0,np.searchsorted(ms,u*1000,side="right")-1)
                 val=q*(side*((bid[k] if side==1 else ask[k])-(ask[0] if side==1 else bid[0]))-slip*p*mult)
                 if fx:
@@ -290,16 +296,18 @@ def simulate(events,cat,bars,quotes,baseline,stress,trail,*,plans=None,trace=Non
                         c["missing_ticks"]+=1
                 marks[u]=float(val/(ask[k] if jpy and val>0 else bid[k] if jpy else 1)-lots*fee*mult)
             active[n]=dict(symbol=n,day=at.date().isoformat(),entry=t,exit=float(finish),side=side,
-                 seconds=float(finish-ms[0]/1000),net=float(net),gross=float(net+total),costs=float(total),
+                 seconds=float((asof if net is None else finish)-ms[0]/1000),
+                 net=None if net is None else float(net),gross=None if net is None else float(net+total),
+                 costs=None if total is None else float(total),
                  risk=float(q*unit),margin=float(margin),uncertain=not trade,marks=marks,
                  stop=bool(trade and trade.exit.reason=="tick_stop"),trend=baseline,dd=0.)
-            if net < -q*unit-1e-8:
+            if net is not None and net < -q*unit-1e-8:
                 active[n]["breach_reason"]=("uncertain path penalty" if not trade else
                     "stop overshoot" if active[n]["stop"] else "exit price or conversion")
                 active[n]["excess"]=-net-q*unit
             c["entries"]+=1;maximum=max(maximum,len(active))
     for n in list(previous): record(n,counters[n])
-    settle(OCT)
+    settle(asof or cutoff)
     stats=metrics(book);stats["dd"]=dd
     daily=Counter();groups=defaultdict(Counter)
     for z in book:
@@ -316,7 +324,7 @@ def simulate(events,cat,bars,quotes,baseline,stress,trail,*,plans=None,trace=Non
         sharpe=ratio(vals.std(ddof=1)) if len(vals)>1 else None,
         sortino=ratio(np.sqrt(np.mean(np.minimum(vals,0)**2))) if len(vals) else None,
         concentration=max(prof)/sum(prof) if prof else None)
-    return dict(stats=stats,counters=counters,distribution=groups,daily=daily,book=book)
+    return dict(active=active,peak=peak,stats=stats,counters=counters,distribution=groups,daily=daily,book=book)
 
 
 def evaluate():

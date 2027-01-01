@@ -2468,7 +2468,7 @@ A su 124 strumenti attivi nel proprio catalogo, B su 95/108 (45 originali e 50 u
 
 ## TRL-043 — Ordine operativo P0 — EXP-048
 
-**1 gennaio 2027 · APPROVATO · APERTO · DA ESEGUIRE IN LOCALE**
+**1 gennaio 2027 · APPROVATO · CONCLUSO CON LIMITI · VEDI RAPPORTO EXP-048**
 
 **Verifica dell'apprendimento progressivo, correzione della maturazione multiorizzonte, diagnosi dei costi estremi e monitoraggio economico continuativo della GRU.**
 
@@ -2578,3 +2578,60 @@ Pubblicare una sintesi aggregata nel registro canonico. Separare completamento t
 IN TEST. Ripresa dai checkpoint 1252 e 172 dopo arresto Windows documentato. Un ciclo. Ipotesi di riduzione di Brier e MAE su stessi eventi dopo variazione dei pesi contro 705 e candidate.pt, anche confronto diretto 15/60. Separare le emissioni precedenti, contare istanti, non inferire vantaggio da finestre brevi. Metriche e allarmi dei punti 2 e 7, finestre nominali server 24h/7g/30g/tutto dal primo sigillo B, sola ricerca fino al 2028 escluso. Revisione dei casi non verificabili senza cambiare emissioni. Prefisso M5 continuo sigillato, prezzo finale obbligatorio esattamente nella barra che chiude alla scadenza nominale, tollerare solo barre interne interamente fuori dal calendario settimanale della demo. Festività senza calendario certo, lacune in sessione, estremi mancanti e revisioni non sono target. Due letture a distanza di almeno 60s e conferma M5. Nessuna interpolazione.
 
 Diagnosi di sviluppo luglio–15 settembre 2026 sulle uscite storiche originali. Contributi costo, residui, loss e gradiente rispetto alle uscite. Sensibilità descrittiva delle fasce ai due estremi senza cambiare universo operativo. Simulazione interna solo da nuove emissioni EXP-048, politiche compatibili EXP-044/046, calibrazione B mobile 30 giorni solo su consolidati precedenti al giorno, limiti e stress dei punti 5–6, nessun overnight. Primo tick successivo alla disponibilità della decisione entro i vincoli del motore. Contabilizzazione differita su percorsi osservabili, nessuna somma dei target teorici. Giudizio economico sospeso senza operazioni e robustezza indipendente. Successo tecnico se ripresa, riconciliazione, consolidamento, protezioni, monitor e prove di esecuzione disponibili coincidono. In caso contrario indicare i limiti. STOP dopo TRL-043, processi in osservazione.
+
+### EXP-048 — rapporto integrato, Codex, 1 gennaio 2027
+
+**Intervento concluso, verifica economica prospettica PARZIALE.** Protocollo 648eb5e. Fast-forward pulito da 22aa0d3 a 64c9f5c. Orari nominali server UTC+2, Windows UTC+1. A 759 alle 14:46:15 e 761 alle 14:46:57 del 31/12 erano due letture successive con stessi contatori. Terminale chiuso con Windows alle 16:11:31 locali. Prima della ripresa entrambi assenti. Ultima M5 17:10 server, nessuna emissione retrodatata. Demo dedicata riaperta con configurazione portatile, sincronizzata alle 19:14:55 del primo gennaio. Prima emissione A delle 19:15 e B delle 19:20. Intervallo senza registrazioni di circa 26 ore, distinto dalla scarsità di tick il primo gennaio. La durata esatta dei processi prima dello spegnimento non è ricostruibile dalle sole emissioni.
+
+|Stato|cp|versione|AdamW|emesse|apprese|pendenti|invalide|revocate|non verificabili|
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|A ritrovato 31/12 17:11:11|1252|3322|36411|22242|18260|2080|1430|472|0|
+|B ritrovato 31/12 17:11:29|172|85|22010|20965|7494|13462|0|0|9|
+|A 01/01 19:28:53|1284|3435|36414|22328|19752|86|1588|902|0|
+|B 01/01 19:28:35|189|204|22044|21168|16770|203|199|246|3750|
+
+A 10241/9511 a 15/60m, inclusi esempi di sola escursione. 905 revisioni complessive di cui 902 revoche. Dopo riacquisizione 430 revoche aggiuntive A e 246 B, ricostruzione dai lotti validi. A 3384 aggiornamenti eseguiti (+112 dalla ripresa), B 204 (+119 inclusi 85 di ricostruzione), avanzamento netto dei passi conservati +3/+34. Riprese controllate del solo B ai checkpoint 180 e 186, entrambe al passo 22044, conservati 16770 appresi e 203 pendenti, stessi contatori del monitor. Nessuna sospensione. Nel ciclo delle 19:25 A analizza 14 su 146, B 14 su 108 (62 senza tick fresco, 31 senza dati sufficienti, 1 obsoleto). Non si inferisce una chiusura ufficiale dal solo silenzio della fonte.
+
+**Maturazione B.** 3024 emissioni per durata, 2995 teoricamente mature e 29 pendenti ciascuna. A 480m e 1440m sono validi rispettivamente 13 e 34 percorsi che il vincolo precedente avrebbe escluso. Controllo conservativo del calendario settimanale, incluse barre parzialmente aperte, nessuna sostituzione del prezzo alla scadenza. Fra le 2571 non verificabili a 24h, 2508 mancano della barra finale e 63 presentano lacune interne in sessione o festive irrisolte. La griglia settimanale attuale non certifica festività o disservizi passati. Sulle 623 iniziali oggi 522 stabili, 61 non verificabili, 31 revocate, 9 invalide.
+
+|Min|Consolidate e apprese|Invalide|Revocate|Non verificabili|
+|---|---:|---:|---:|---:|
+|15|2915|8|64|8|
+|30|2895|14|68|18|
+|60|2884|23|70|18|
+|120|2896|37|44|18|
+|240|2918|59|0|18|
+|480|1857|39|0|1099|
+|1440|405|19|0|2571|
+
+**Effetto successivo agli aggiornamenti.** Versioni alla decisione strettamente successive al riferimento. Escluse tutte le emissioni B v0, comprese le prime 222. Variazioni sul congelato, valori negativi indicano errori inferiori. A 32 istanti 14:35–17:10, B 31 istanti 14:40–17:10 del 31/12. Cumulativo, 7 e 30 giorni coincidono sul breve intervallo disponibile. Nessun esito stabile da emissioni nelle ultime 24 ore alla rilevazione. Le etichette sono dipendenti.
+
+|Modello/min|n|Brier fisso → progressivo|Δ %|MAE fisso → progressivo|Δ %|
+|---|---:|---|---:|---|---:|
+|A 15|1376|0,49484 → 0,49604|+0,24|2,572 → 2,438|−5,20|
+|A 60|1362|0,57468 → 0,56138|−2,31|3,765 → 3,614|−4,00|
+|B 15|2741|0,53864 → 0,52044|−3,38|1,598 → 1,406|−12,01|
+|B 30|2726|0,54515 → 0,52524|−3,65|1,976 → 1,817|−8,02|
+|B 60|2717|0,57875 → 0,56601|−2,20|2,693 → 2,593|−3,72|
+|B 120|2732|0,58134 → 0,57579|−0,95|4,170 → 4,084|−2,07|
+|B 240|2744|0,57065 → 0,56343|−1,27|5,887 → 5,808|−1,35|
+|B 480|1684|0,55586 → 0,55761|+0,32|7,121 → 7,058|−0,88|
+|B 1440|369|0,46755 → 0,49625|+6,14|10,294 → 10,255|−0,38|
+
+3064 chiavi comuni, 818 solo A nell'universo confrontabile, 18104 solo B, 170 comuni senza esito confrontabile. 34 istanti. A/B 15m n=1455 Brier 0,50209/0,45593, MAE 2,390/1,634, bilanciata 0,410/0,526, ECE 0,061/0,045. A/B 60m n=1439 Brier 0,56333/0,55061, MAE 3,540/3,008, bilanciata 0,462/0,505, ECE 0,064/0,107. B migliora il MAE ma perde calibrazione a 60m. Nessun vincitore. Dettagli per versione, periodo, categoria e simbolo, matrici, frequenze, precisione, richiamo, F1, delta assoluti e relativi in scores.json privato.
+
+**Costi e calibrazione.** Verificati 108 contratti. Point e tick size coincidono su tutti, esplicitata la conversione in feature e respinte griglie incompatibili. Spread osservato in punti, slippage ipotetico di mezzo spread arrotondato in eccesso per lato con minimo un tick. Per KSMUSD e POLUSD rispettivamente 3/5 cifre, point 0,001/0,00001, contratto 1/100, tick value 0,001 USD per lotto per entrambi, commissione di modello zero. Spread mediano sulle decisioni 444/540 punti, riscontro sui tick del 3 agosto 445/540 con 54/351 intervalli oltre 60 secondi. Volatilità mediana 0,008583/0,0002083. Barre ferme 145 su 13071 e 1234 su 12847, nessuna con tick volume zero nel sottoinsieme. Costo/volatilità mediana 103,81/51,84 e p99 394,67/259,20 sulle decisioni eleggibili. Il 324 precedente di POLUSD includeva anche le barre non eleggibili. Verifiche puntuali, non certificazione delle tariffe o freschezza di tutti i tick.
+
+Su 5832040 etichette di controllo dai pesi datati, i due strumenti sommano 42,97% della somma dei rapporti costo/volatilità sulle decisioni, 21,01% dell'errore assoluto netto, 16,54% della loss e 1,64% della somma delle norme quadratiche dei gradienti rispetto alle sette uscite, prima del clipping. Non è attribuzione dei passi AdamW ai singoli strumenti. Primi tre per costo ed errore KSMUSD, POLUSD, DOGUSD, per gradiente SOLUSD, BTCUSD, XRPUSD. Nessuna correzione economica giustificata dalle unità. Controllo M1 714250/1142666 invariato (62,51%), MaxBars 100000, nessuna barra aggiunta.
+
+Riconciliati 722617 SHORT dei 46 con gli stessi quattro primi motivi del precedente rapporto. Lato e decile della probabilità massima, voto di classe, almeno 100 casi su 10 giorni, limite della media giornaliera, stabilità delle due metà e vantaggio regolarizzato verso categoria e regime, conferma M1 e costi invariati. Sensibilità descrittiva senza i due estremi nel solo calcolo delle statistiche passate. Sugli altri strumenti direzionali il limite si muove oltre 1e-7 in 0 casi a 15/30/60, 9409 a 120, 42548 a 240 e 64203 a 480, mai da non positivo a positivo. A 1440 nessuna calibrazione intraday. Nessuna esclusione operativa. Report locali cost048.json e sensitivity048.json con fasce, classi, giorni, categorie, volatilità, confidenza, stime e quantili.
+
+**Monitor economico interno.** Avvio 19:21:48, nessun invio al broker. A usa l'unica politica compatibile EXP-044 a 60m. Rilevato disallineamento di 46 righe fra controls.npz e ricostruzione delle righe eleggibili, scartato l'abbinamento posizionale. Riprodotti dal genitore di giugno i 308345 esempi di calibrazione di luglio e 18 fasce, nessuna con limite positivo. Per B contano solo previsioni con contesto economico sigillato da EXP-048 e consolidamento precedente al giorno, senza ricostruire segnali mancanti. Nessuna calibrazione su giorni futuri. Registro locale con emissioni, prezzi successivi disponibili, decisioni e piani. Logit, costi, target ed escursioni nei blocchi e nei ledger originali, ricongiungibili per chiave. A 14 respinti alle 19:25, B 203 per campione insufficiente. Riscontri post emissione 13/14 e 27/29 per simbolo e istante. Nessuna operazione prospettica. Il passaggio a fasce popolate e una posizione prospettica attraverso un riavvio restano da osservare.
+
+Un solo motore. Libri base e stress da 10000 USD, 0,10%/0,50%, massimo cinque e una per simbolo. Vista intraday provvisoria ricostruibile dai piani, consolidamento dopo fine giornata. Simulazioni solo se il primo tick dopo la decisione è ancora entro 60s dalla M5. Riconciliazione storica dei 39 piani LONG EXP-046 con convenzione di latenza storica, posizioni aperte a cinque minuti nel primo evento dei tre giorni, 24 chiuse in ciascuno scenario. Stesse chiavi, uscite, rischi, costi, lordi e netti entro 1e-7. Netto storico −26,42 USD e −30,91 stress. Nessun nuovo rendimento prospettico attribuito. Protezioni originali mantenute. Memoria su 12 casi A e 8192 B, avvisi per singola durata, nessun allarme al rilevamento, B aggregato 0,68507/3,86046 rispetto a 0,72517/3,88758. Campione A poco rappresentativo. Dashboard 4.20 compilata senza avvisi o errori, conferma di attivazione dal log GBPUSD H1 e file di stato, nessuna verifica visiva della resa.
+
+**Risorse e riproduzione.** 131 test superati. Archivi data/trl027 circa 1,90 GB, checkpoint rotanti A/B 18,9/11,0 MB totali. Nuove emissioni dopo le 14:45 del 31/12 circa 24,5/23,2 MB. Circa 500 GB liberi, finestra discontinua insufficiente per stimare giorni di autonomia. 80 blocchi letti a freddo, 0 a parità di dati e 2 sul nuovo ciclo. Tempi B in secondi a freddo acquisizione 76,25, verifica 2,89, confronto 2,06, latenza 185,24. A caldo 2,39/0,016/2,73, latenza 23,53. Riuso senza variazioni 0,73 per confronto. A 0,30/0,58 acquisizione e verifica a caldo. Prima rilettura A dopo lo stop circa quattro minuti. Nessuna garanzia a pieno mercato per periodi lunghi, indici in memoria, ledger e costo di riaggregazione crescono. Nessun database, servizio o cancellazione.
+
+Ambiente locale privato già predisposto. Da workspace con virtualenv attivo usare python -B lab.py e python -B lab.py --stop. Diagnostica storica tramite trl043.research() e trl043.reconcile() con demo dedicata in lettura. audit048.json, scores.json e stati 043/047 locali. Matrici, MAE e Brier di tutte le sette durate riconciliati ricaricando i blocchi. Sviluppo soltanto, nessuna promozione, nessuna conclusione fuori campione. STOP TRL-043 con entrambi i processi attivi.
+
+Ultimo controllo 19:30 server dopo ripristino. A cp1290 22356 emesse 114 pendenti, B cp194 21266 emesse 301 pendenti. Passi e consolidati invariati. Nuova M5 di B registrata in 20,38 secondi, due blocchi letti. Simulazione A 28 decisioni a 60m e B 301 multiorizzonte, nessuna ammessa. RAM processi A/B 1,56/1,31 GB, CPU cumulata 51,19/19,05 secondi su processi di età diversa, GPU complessiva osservata 5463 MiB su 12282. Nessuna proiezione annuale.

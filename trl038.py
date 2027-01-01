@@ -59,7 +59,7 @@ def catalog(m):
         else:
             prev = old.get(n)
             economic = bool(prev and not prev["reason"] and all(getattr(v,k)==prev[k] for k in keys))
-            cat[n] = dict(tier="A" if economic else "B", trade_tick_size=v.trade_tick_size,
+            cat[n] = dict(tier="A" if economic else "B", point=v.point,trade_tick_size=v.trade_tick_size,
                           trade_contract_size=v.trade_contract_size,volume_min=v.volume_min,
                           commission=prev["commission"] if economic else 0,
                           usd_base=prev["usd_base"] if economic else False,
@@ -322,11 +322,13 @@ class Stream:
 
     def predict(self,m,t):
         if t<=max(self.blocks,default=0) or t<START+3600 or t>=END or now()-t>=300: return
+        started=time.monotonic()
         b,skip=forecasts(m,self.s["catalog"],t,self.ref,self.live,self.parent,self.s["version"])
         self.s["skip"]=skip
         if b is None: return
         synchronized(m)
         b["issued"]=now()
+        self.s["acquire"]=time.monotonic()-started
         if b["issued"]>=t+300:
             self.s["skip"]={"late":len(b["items"])}
             return
@@ -567,7 +569,10 @@ class Stream:
                         if stamp_now-t>=12:
                             self.predict(m,t)
                         synchronized(m)
-                        if self.inspect(m,now()):
+                        started=time.monotonic()
+                        pending=self.inspect(m,now())
+                        s["inspect"]=time.monotonic()-started
+                        if pending:
                             synchronized(m)
                             self.learn()
                             self.snapshot()

@@ -99,6 +99,9 @@ if __name__ == "__main__":
         from trl038 import stop
         stop()
         if (ROOT/"047").exists(): (ROOT/"047/stop").touch()
+    elif sys.argv[1:]==["--reference"]:
+        from trl038 import run
+        run()
     elif not sys.argv[1:]:
         import subprocess
         from pathlib import Path
@@ -108,4 +111,4 @@ if __name__ == "__main__":
         from trl038 import run
         run()
     else:
-        raise SystemExit("lab.py [--observe046|--stop|--exp030|--exp039|--exp041]")
+        raise SystemExit("lab.py [--candidate|--reference|--observe046|--stop|--exp030|--exp039|--exp041]")

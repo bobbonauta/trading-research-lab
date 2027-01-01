@@ -1,6 +1,6 @@
-// TRL-038 diagnostic reader. No execution functions.
+// TRL-043 diagnostic reader. No execution functions.
 #property strict
-#property version "4.10"
+#property version "4.20"
 int lastState=-1;
 datetime lastBar=0;
 string statusText="";
@@ -37,13 +37,13 @@ void Refresh()
 {
    if(!Dedicated() || !TerminalInfoInteger(TERMINAL_CONNECTED))
    {
-      Comment("TRL-038 | Demo non connessa");
+      Comment("TRL-043 | Demo non connessa");
       return;
    }
    int state=(int)TerminalInfoInteger(TERMINAL_TRADE_ALLOWED);
    if(lastState!=state)
    {
-      Print("TRL038 OBSERVER ACTIVE ",_Symbol," ",EnumToString(_Period)," algo=",state," orders=disabled");
+      Print("TRL043 OBSERVER ACTIVE ",_Symbol," ",EnumToString(_Period)," algo=",state," orders=disabled");
       lastState=state;
    }
    statusText="Laboratorio indisponibile";
@@ -56,6 +56,17 @@ void Refresh()
       long updated=StringToInteger(FileReadString(f));
       FileClose(f);
       if(TimeGMT()-updated>300) statusText="DATI SCADUTI\n"+statusText;
+      if(dual)
+      {
+         int sim=FileOpen("TRL043.txt",FILE_READ|FILE_TXT|FILE_ANSI|FILE_SHARE_READ);
+         if(sim!=INVALID_HANDLE)
+         {
+            if(TimeLocal()-(datetime)FileGetInteger(sim,FILE_MODIFY_DATE)>300) statusText+="SIM SCADUTA\n";
+            while(!FileIsEnding(sim)) statusText+=FileReadString(sim)+"\n";
+            FileClose(sim);
+         }
+         else statusText+="SIM non disponibile\n";
+      }
       f=FileOpen("TRL038_"+_Symbol+".txt",FILE_READ|FILE_TXT|FILE_ANSI|FILE_SHARE_READ);
       if(f!=INVALID_HANDLE)
       {
@@ -64,7 +75,7 @@ void Refresh()
       }
       else statusText+="Nessuna previsione per questo simbolo";
    }
-   Comment("TRL-042 | DEMO | SOLO DIAGNOSTICA | ORDINI DISABILITATI\n",
+   Comment("TRL-043 | DEMO | SOLO DIAGNOSTICA | ORDINI DISABILITATI\n",
            _Symbol," | Algo globale ",state ? "ON" : "OFF"," | ",TimeToString(TimeLocal(),TIME_SECONDS),
            "\n",statusText);
 }
@@ -88,5 +99,5 @@ void OnDeinit(const int reason)
 {
    EventKillTimer();
    Comment("");
-   Print("TRL038 OBSERVER STOP ",reason);
+   Print("TRL043 OBSERVER STOP ",reason);
 }

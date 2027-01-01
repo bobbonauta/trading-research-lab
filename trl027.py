@@ -85,8 +85,8 @@ def features(n,v,r,cross,*,sources=None,origin=START,strict=False):
     ret=np.log(c/lag(c))
     hh=(t%86400)/86400*2*np.pi
     dow=((t//86400+3)%7)*2*np.pi/7
-    spr=r["spread"].astype(float)*p
-    slip=np.maximum(1,np.ceil(r["spread"]/2))*p
+    spr=r["spread"].astype(float)*v.get("point",p)
+    slip=np.maximum(1,np.ceil(np.round(spr/p,8)/2))*p
     conv=c if v["usd_base"] else 1
     cost=spr+2*slip+2*v["commission"]*conv/v["trade_contract_size"]
     if "charge" in v:

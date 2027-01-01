@@ -285,7 +285,7 @@ def economic():
     np.savez_compressed(OUT/"multi.npz",D=z,identity=digest(data[3].tobytes()))
 
 
-def calibration(df,h,pred,target,due,categories,*,audit=None):
+def calibration(df,h,pred,target,due,categories,*,audit=None,asof=None):
     """As-of daily statistics. No eligibility or score from a later day."""
     p=probabilities(pred)
     side=p.argmax(1)
@@ -302,18 +302,19 @@ def calibration(df,h,pred,target,due,categories,*,audit=None):
     error=lower.copy()
     status=np.zeros(len(df),np.int8)
     intraday=(df.t%DAY+h*60<=DAY-300)
-    mature=(due<LIMIT)&intraday
+    start,first,limit=(INC,CAL,LIMIT) if asof is None else (asof-30*DAY,asof,asof+DAY)
+    mature=(due<limit)&intraday
     # Use maturity day, not the date of the signal, for rolling estimates.
-    bins=(due//DAY-DAY0)*30+key
-    lengths=(LIMIT-INC)//DAY*30
+    bins=(due//DAY-start//DAY)*30+key
+    lengths=(limit-start)//DAY*30
     def totals(value):
         return np.bincount(bins[mature],weights=value[mature],minlength=lengths).reshape(-1,30)
     counts=totals(np.ones(len(df)))
     daily=totals(observed)/np.maximum(1,counts)
     truth=np.stack([totals(target[:,0]==i) for i in range(3)],axis=-1)
     ordered=np.argsort(due,kind="stable")
-    for day in range(CAL,LIMIT,DAY):
-        d=day//DAY-DAY0
+    for day in range(first,limit,DAY):
+        d=day//DAY-start//DAY
         j=np.flatnonzero(df.day==day//DAY)
         l,r=np.searchsorted(due[ordered],[day-30*DAY,day])
         past=ordered[l:r]

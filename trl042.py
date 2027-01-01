@@ -202,6 +202,11 @@ class Candidate:
         self.old=read(b.OUT/"observation.pt")
         self.anchor=read(OUT/"initialA.pt")
         self.ref=a.model(self.anchor).eval()
+        import trl043
+        self.compact={}
+        self.acache={}
+        self.reads=0
+        self.hours=trl043.sessions()
         self.cache={}
         self.names=NAMES+[n for n,r in load(OUT/"accounting.json")["rows"].items() if r["checked"]]
         self.s=dict(serial=0,base=self.base,ledger={},files={},batches=[],version=0,updates=0,
@@ -222,6 +227,7 @@ class Candidate:
             self.s["memory"]=self.s["baseline"]=self.memory()
         seals=[digest(p.read_bytes()) for p in (OUT/"memory.pt",OUT/"initialA.pt")]
         if self.s.setdefault("references",seals)!=seals:raise ValueError("Reference changed")
+        self.s.setdefault("sim048",dict(start=now(),A={},B={},days={}))
         self.s["starts"]+=1
         self.s["restored"]=self.steps()
         for p in sorted(OUT.glob("forecast-*.pt")):
@@ -256,6 +262,7 @@ class Candidate:
             p=OUT/f"forecast-{t}.pt"
             if digest(p.read_bytes())!=self.s["files"][t]:raise ValueError("Seal")
             if len(self.cache)>=900:self.cache.pop(next(iter(self.cache)))
+            self.reads+=1
             self.cache[t]=read(p)
         return self.cache[t]
 
@@ -280,7 +287,17 @@ class Candidate:
                 "trade_tick_size","trade_contract_size","volume_min","volume_step","currency_profit","currency_margin")):
                 excluded[n]="contract"
                 continue
+            if v.point!=v.trade_tick_size:
+                excluded[n]="unit mismatch"
+                continue
+            tick=m.symbol_info_tick(n)
+            if not legacy and (not tick or tick.time<t) and n not in NAMES:
+                excluded[n]="no fresh tick"
+                continue
             allowed.append(n)
+        if not allowed:
+            self.s["excluded"]=excluded
+            return
         feed=b.live_feed(start,t,names=allowed,terminal=m)
         for n in allowed.copy():
             if n not in NAMES:
@@ -288,6 +305,9 @@ class Candidate:
                 if any("M5" not in feed[2].get(pair,{}) for pair,_ in fx["profit_route"]+fx["margin_route"]):
                     excluded[n]="conversion"
                     allowed.remove(n)
+        if not any(len(feed[2][n].get("M5",()))>=12 for n in allowed):
+            self.s["excluded"]=excluded
+            return
         data,df,ctx,_=b.prepare(allowed,live=feed,scaler=self.scale,diagnose=False)
         names=list(data[0])
         for u in legacy+[t]:
@@ -311,7 +331,9 @@ class Candidate:
                         excluded[n]="stale"
                         continue
                 selected.append(n)
-            if not selected:continue
+            if not selected:
+                self.s["excluded"]=excluded
+                continue
             ids=np.array([ix[n] for n in selected])
             g=df.g[ids,None]+np.arange(-11,1)
             x,c=data[3][g],ctx[g]
@@ -323,7 +345,9 @@ class Candidate:
                 r=data[1][n]
                 end=df.i[j]+1
                 item=dict(i=i,vol=float(df.vol[j]),cost=float(df.cost[j]*df.vol[j]),close=float(df.price[j]),
-                          prefix=a.footprint(r[end-12:end]))
+                          prefix=a.footprint(r[end-12:end]),closes=r["close"][end-12:end].copy(),
+                          spread=float(df.spread[j]*df.vol[j]),
+                          context=(int(df.regime[j]),bool(df.thin[j]),bool(df.wide[j]),int(df.m1[j])))
                 if old:
                     q=old["items"][n]
                     fp=digest(x[i].tobytes()+c[i].tobytes()+np.array([df.price[j],df.vol[j],df.cost[j]]).tobytes())
@@ -333,8 +357,14 @@ class Candidate:
             if not np.isfinite(z).all():raise ArithmeticError("forecast")
             at=old["issued"] if old else now()
             if at>=u+300:continue
-            save(path,packed(dict(items=items,issued=at,x=x,c=c,z=z,frozen=frozen,
-                                  version=0 if old else self.s["version"],base=self.base)))
+            block=dict(items=items,issued=at,x=x,c=c,z=z,frozen=frozen,
+                       version=0 if old else self.s["version"],base=self.base)
+            if not old:
+                from trl043 import decisions
+                decisions(self.s,block,t,self.names)
+                block["issued"]=block["decision"]
+                if block["issued"]>=t+300:continue
+            save(path,packed(block))
             self.attach(u,path)
             if not old:self.s["excluded"]=excluded
             for n in old["items"] if old else []:
@@ -348,7 +378,8 @@ class Candidate:
         groups=defaultdict(list)
         for key,o in s["ledger"].items():
             u,n,k=key
-            if o["status"] in ("invalid","revoked","unverifiable"):continue
+            if o["status"] in ("invalid","revoked"):continue
+            if o["status"]=="unverifiable" and "cause" in o and (t-u>3*DAY or now()-o.get("checked",0)<900):continue
             if u+60*H[k]+300>t:continue
             if o["status"]=="stable" and (t-u>3*DAY or now()-o["audit"]<300):continue
             groups[n].append(key)
@@ -356,16 +387,22 @@ class Candidate:
         for n,ids in groups.items():
             first=min(i[0] for i in ids)-3600
             r=m.copy_rates_range(n,m.TIMEFRAME_M5,first,t-1)
-            if r is None:continue
+            if r is None:
+                for key in ids:s["ledger"][key]["cause"]="MT5 unavailable"
+                continue
             for key in ids:
                 u,_,k=key
                 o=s["ledger"][key]
                 item=self.block(u)["items"][n]
                 j=np.searchsorted(r["time"],u)
                 end=u+H[k]*60
-                span=r[max(0,j-12):j+H[k]//5]
-                if not np.array_equal(span["time"],np.arange(u-3600,end,300)):
-                    if t>end+7200 and o["status"]!="stable":o.update(status="unverifiable")
+                from trl043 import window
+                span,cause=window(r,j,u,end,self.hours.get(n))
+                o.update(cause=cause,checked=now())
+                if span is None:
+                    if o["status"]!="stable":
+                        a.transition(o,now(),None)
+                        if t>end+7200:o.update(status="unverifiable")
                     continue
                 prev_status=o["status"]
                 if a.footprint(span[:12])!=item["prefix"]:
@@ -374,6 +411,8 @@ class Candidate:
                     a.transition(o,now(),a.footprint(span[12:]))
                     if o["status"]=="stable" and "y" not in o:
                         o.update(y=a.label(span[12:],item),observed=now())
+                        if "context" in item:
+                            o.update(context=item["context"],forecast=self.block(u)["z"][item["i"],k].copy())
                 if o["status"] in ("revoked","invalid"):
                     s["changes"].append((key,now()))
                     rebuild |= "batch" in o
@@ -449,17 +488,25 @@ class Candidate:
         records=defaultdict(list)
         live=latest(DIR)
         self.amem=live["metrics"][-1]["memory"]/live["baseline"] if live["metrics"] else 1.
+        self.live=live
         acount=set()
         current={}
+        versions={}
         for t,h in live["files"].items():
             if t<min(self.old["seals"]):continue
-            path=DIR/f"forecast-{t}.pt"
-            if digest(path.read_bytes())!=h:raise ValueError("A seal")
-            block=read(path)
-            if not t<=block["issued"]<t+300:continue
-            fixed=None
-            if t>=self.anchor["saved"]:
-                with torch.no_grad():fixed=self.ref(a.inputs(block,self.anchor)).cpu().numpy()
+            if t not in self.acache:
+                path=DIR/f"forecast-{t}.pt"
+                if digest(path.read_bytes())!=h:raise ValueError("A seal")
+                block=read(path)
+                self.reads+=1
+                if not t<=block["issued"]<t+300:continue
+                fixed=None
+                if t>=self.anchor["saved"]:
+                    with torch.no_grad():fixed=self.ref(a.inputs(block,self.anchor)).cpu().numpy()
+                block.pop("x",None)
+                self.acache[t]=(block,fixed)
+            block,fixed=self.acache[t]
+            versions["A",t]=block["version"]
             for i,item in enumerate(block["items"]):
                 n=item["n"]
                 if n not in NAMES or not item["a"]:continue
@@ -470,19 +517,26 @@ class Candidate:
                     z=block["adaptive"][i,k]
                     current[t,n,k]=o,z,item
                     records["A",k].append((t,n,z,o["y"]))
-                    if fixed is not None:
+                    if fixed is not None and block["version"]>self.anchor["version"]:
                         records["A0",k].append((t,n,fixed[i,k],o["y"]))
                         records["Anew",k].append((t,n,z,o["y"]))
         for key,o in s["ledger"].items():
             if o["status"]!="stable":continue
             t,n,k=key
-            f=self.block(t)
+            if t not in self.compact:
+                raw=self.block(t)
+                self.compact[t]={k:v for k,v in raw.items() if k not in ("x","c")}
+            f=self.compact[t]
+            versions["B",t]=f["version"]
             item=f["items"][n]
             i=item["i"]
             y=o["y"]
             z=f["z"][i,k]
             records["B",k].append((t,n,z,y))
             records["B0",k].append((t,n,f["frozen"][i,k],y))
+            if f["version"]>0:
+                records["Bnew",k].append((t,n,z,y))
+                records["Bref",k].append((t,n,f["frozen"][i,k],y))
             if key in current:
                 aobs,az,aitem=current[key]
                 if (aobs["fp"]==o["fp"] and item["prefix"]==aitem["prefix"] and
@@ -490,6 +544,9 @@ class Candidate:
                     records["pairedA",k].append((t,n,az,y))
                     records["pairedB",k].append((t,n,z,y))
         keys=set(s["ledger"])
+        token=(len(acount),len(keys),len(current),len(s["changes"]),len(live["anomalies"]),
+               len(records["B",0]),tuple(len(v) for v in records.values()),int(now()//300))
+        if getattr(self,"compared",None)==token:return self.last_result
         result=dict(common=len(keys&acount),onlyA=len(acount-keys),onlyB=len(keys-acount),scores={})
         for (name,k),rows in records.items():
             t,n,z,y=map(np.array,zip(*rows))
@@ -499,10 +556,15 @@ class Candidate:
                 if not ix.any():continue
                 report[str(days)]=dict(**b.metrics(z[ix],y[ix]),times=len(np.unique(t[ix])),
                       first=int(t[ix].min()),last=int(t[ix].max()))
-            if name in ("A","B","pairedA","pairedB"):
-                for axis,values in (("symbol",n),("group",np.array([prev.ev.group(CAT[v]) for v in n]))):
-                    report[axis]={v:b.metrics(z[values==v],y[values==v]) for v in np.unique(values)}
+            source=name[-1] if name.startswith("paired") else name[0]
+            ver=np.array([versions[source,int(u)] for u in t])
+            report["version"]={str(v):b.metrics(z[ver==v],y[ver==v]) for v in np.unique(ver)}
+            for axis,values in (("symbol",n),("group",np.array([prev.ev.group(CAT[v]) for v in n]))):
+                report[axis]={v:b.metrics(z[values==v],y[values==v]) for v in np.unique(values)}
+        from trl043 import contrasts
+        contrasts(result)
         dump(OUT/"scores.json",result)
+        self.compared,self.last_result=token,result
         return result
 
     def display(self,mode,scores):
@@ -534,6 +596,7 @@ class Candidate:
             if r:left[5+j]=f"A {h}m S/F/L {'/'.join(map(str,r['pred']))} Br {r['brier']:.3f} MAE {r['mae']:.2f} BA {r['balanced']:.3f}"
         if hasattr(self,"amem"):left[4]+=f" mem {self.amem-1:+.1%}"
         lines[0]+=f" mem max {max(v/w for v,w in zip(s['memory'],s['baseline']))-1:+.1%}"
+        left[3]+=f" revocati {legacy_panel.get('status',{}).get('revoked',0)}"
         left[8]=" | ".join(panel) or "Attesa confronto"
         left[0]=f"A {left[0]} B simboli {report['analyzed']}"
         if now()-legacy_panel["at"]>300:left[0]="A SCADUTO"
@@ -555,15 +618,31 @@ class Candidate:
                 a.synchronized(m)
                 t=int(now()//300)*300
                 if t<a.END and now()-t>=12 and (now()-checked>=63 or attempted<t):
+                    from trl043 import update
+                    self.reads=0
+                    start=time.monotonic()
                     attempted=t
                     if self.s["cursor"]<t:self.issue(m,t)
+                    acquired=time.monotonic()
                     rebuild=self.inspect(m,t)
+                    inspected=time.monotonic()
                     checked=now()
-                    try:scores=self.compare()
-                    except Exception as exc:
-                        print("A pairing unavailable",exc,flush=True)
+                    try:
+                        scores=self.compare()
+                        timed=dict(acquire=acquired-start,inspect=inspected-acquired,compare=time.monotonic()-inspected)
+                    except Exception:
+                        import traceback
+                        traceback.print_exc()
                         scores={"scores":{}}
                     self.learn(rebuild)
+                    if scores["scores"]:
+                        try:
+                            update(self,m,t,timed)
+                            self.snapshot()
+                            print("timing",timed,flush=True)
+                        except Exception:
+                            import traceback
+                            traceback.print_exc()
                     self.display("online",scores)
                 elif t>=a.END:self.display("riserva",scores or {"scores":{}})
             except (ConnectionError,RuntimeError) as exc:
