@@ -2773,3 +2773,69 @@ Correzione locale in trl042.py. Raggruppamento dei nuovi esiti per intervallo M5
 Sotto lock esclusivo di B, dal genitore addestrato EXP-046 con AdamW originale, riprodotti i 281 lotti precedenti escludendo le revoche, con identiche metriche di memoria a ogni passo. Sostituiti i 41 passi parziali con un unico aggiornamento su 1056 chiavi e 105 richiami. Validati tutti i 19329 esempi stabili, inclusi i 24 respinti. Solo dopo verifica di memoria, integrità e copertura pubblicato localmente cp760, AdamW 22207, MAE 4,06557. Conservato il precedente cp759 con sospensione, nessun azzeramento manuale dell'ottimizzatore. Contatori di versione inclusivi della ricostruzione.
 
 Ripresa tramite lab.py --candidate. Alle 12:01:34 server aggiornamento autonomo su 14 nuovi esiti a 15m, intervallo minimo tra letture 66,16 s. Cp786 v971 AdamW 22208, Brier 0,73668 (+1,59%), MAE 4,07052 (+4,71%), 19343 appresi, 1126 pendenti, 4537 non verificabili, 822 revocati, 345 invalidi. Tutte le chiavi precedenti conservate, nessun duplicato nei lotti. Avvisi diagnostici B a 30/60/120m, A over25 a 15m. Protezioni attive. Calibrazione B 17581 casi, 90 fasce popolate, zero qualificate. Demo in lettura, Algo Trading disattivato, zero ordini e posizioni. RISOLTO per la ripresa verificata, stabilità futura da osservare. Nessuna pubblicazione o apertura del test finale.
+
+## TRL-045 — Ordine operativo P0 — EXP-050
+
+**2 gennaio 2027 · APPROVATO · APERTO · GO ESECUTIVO PER CODEX LOCALE**
+
+**Memoria della GRU A, gestione degli arretrati, verifica della selezione economica 168 → 92 della GRU B e recupero M1.** Una sola campagna locale di ricerca. L'apprendimento progressivo di entrambe le GRU ha priorità assoluta e deve proseguire senza interruzioni. TRL-044 resta concluso. Questo ordine registra il mandato e i criteri, senza anticipare l'esito.
+
+### 1. Stato iniziale e protocollo
+
+Operare su AlbertoPC in `E:\EA Tester`, profilo Workspace (`workspace-write`) e sandbox Windows attiva. Repository `bobbonauta/trading-research-lab`, branch `main`, base tecnica `5f7677205199e1f8e4f904d35306fb4261fd56cb`. Verificare identità dell'ambiente, remoto, HEAD, modifiche locali e lavori in corso. Acquisire questo ordine senza sovrascrivere modifiche locali o aggiornare file caricati dai processi attivi. Consultare direttive, istruzioni locali ed EXP-043/046/047/048/049 con la manutenzione del 2 gennaio.
+
+Ultima evidenza versionata alle 12:01:34 server del 2 gennaio. B al checkpoint 786, versione 971 inclusa ricostruzione, AdamW 22.208, 19.343 appresi, 1.126 pendenti, 17.581 casi di calibrazione e zero fasce qualificate su 90 popolate. Avviso A `over25` a 15 minuti e avvisi B a 30/60/120 minuti. La ripresa di B è documentata. Accertare separatamente lo stato effettivo di A.
+
+Leggere a inizio e fine lavoro PID, orari e fusi, stato MT5-TRL, protezioni, eventuali sospensioni, ultimi cicli, versione, AdamW, appresi, pendenti, revisioni e checkpoint dai log e stati locali in `data/trl027/043` e `047`. Usare istantanee coerenti in sola lettura con identità e hash verificati. Non contendere i lock dei processi. Se uno stato ruota durante la lettura, acquisire la successiva versione integra. Un nuovo checkpoint da solo non prova un aggiornamento dei pesi.
+
+Prima di calcolare nuove metriche, completare la preregistrazione di EXP-050 in questo registro con versione del codice, riferimenti, origini, hash, periodi, ora di acquisizione, chiavi e precisione numerica. Congelare i criteri seguenti. Una sola analisi di sviluppo su campioni già esaminati. Nessun accesso alle finestre riservate, incluso il test finale dal 1 gennaio 2028 nominale server.
+
+### 2. Intervento autorizzato sui sei punti
+
+**1 — Verificare il deterioramento di A su 8.192 esempi.** Riprodurre il controllo supplementare di maggio 2026 già definito in `trl043.archive049`, con medesimi dati, stratificazione, seed 49, normalizzazione e chiavi univoche. Riutilizzare la sola logica pertinente senza invocare connessioni al broker o riscrivere rapporti precedenti. Confrontare sulla stessa base A congelata (`initialA.pt`) e A progressiva letta dal checkpoint integro. Verificare la distinzione dal richiamo. Calcolare Brier e MAE per 15 e 60 minuti e complessivi, numerosità, variazioni assolute e relative, dettaglio per classe e strumento. Confrontare con EXP-049 sulle stesse chiavi.
+
+Indicare quale metrica ha generato l'avviso sui 12 casi e se lo scostamento oltre il 25% si ripresenta nella stessa metrica e durata sul campione esteso. Distinguere il segnale diagnostico a 15 minuti dalla protezione di `trl038.py` sul Brier a 60 minuti, dal contatore di superamenti consecutivi e dall'ulteriore controllo sul Brier prospettico. Se manca il checkpoint dell'allarme, distinguere stato corrente e stato storico non riproducibile. Nessuna modifica alle protezioni.
+
+**2 — Accertare se A necessita della correzione applicata a B.** Confrontare `trl038.py` (`learn`, `train`, `rebuild`) con `trl042.py` dopo la manutenzione. A già raggruppa gli esiti stabili disponibili nella singola chiamata a `learn`. B usa l'intervallo M5 di consolidamento nella singola elaborazione. Sullo spegnimento e sulla ripresa documentati ricostruire in A, ove disponibili, ora di emissione, consolidamento, ciclo, lotto, passi effettivi, richiami attesi ed effettivi, revoche e metriche di memoria. Separare ricostruzioni e aggiornamenti nuovi.
+
+Verificare se lo stesso arretrato viene frammentato per emissione o fra cicli, con perdita di richiamo per arrotondamento o deterioramento associato. Quantificare senza confondere associazione e causalità. Concludere con prove a favore, contro o insufficienti per una correzione. Nessun trasferimento automatico della modifica di B ad A. Anche in caso di difetto dimostrato, documentare la correzione minima proposta senza applicarla ai processi attivi.
+
+**3 — Ricostruire le 168 coppie individuali LONG a 15 minuti.** È autorizzata la singola riesecuzione offline della procedura storica necessaria a superare il limite degli aggregati. Riutilizzare `trl041.py`, `trl040.targets`, `trl040.calibration` e il percorso di `trl043.historical_filters` con preparazione senza persistenza. Usare i 46 strumenti originari, le previsioni `corrected` di `forecast.npz` EXP-046, identità delle caratteristiche, scaler e sigilli giornalieri di `fit.json`. Luglio 2026 per la calibrazione cronologica, 1 agosto–15 settembre 2026 inclusi per il replay di sviluppo. Mantenere tutte le regole originali di maturazione, costo, selezione e disponibilità. Nessuna nuova inferenza con pesi successivi, nessun riaddestramento.
+
+Recuperare le sole traiettorie mature al punto immediatamente successivo alla stima locale e precedente al filtro sul netto previsto. Tracciare per chiave univoca simbolo, timestamp M5, orizzonte, identità della previsione datata, volatilità, lordo, spread, slippage, commissioni, netto previsto LONG, netto osservato LONG e decisione del filtro. Usare `stats['expected']` e `stats['observed']` coerenti con `pred[:,3]` e `target[:,1]` per LONG. Non confondere la previsione con la stima locale o il punteggio di selezione. Non sottrarre due volte i costi.
+
+Riconciliare con `data/trl027/047/archive049.json`, `replayFilters` → `15/LONG`, usando gli aggregati originali alla precisione disponibile.
+
+| Campione | N | Media netta osservata in unità di volatilità M5 |
+|---|---:|---:|
+| Prima del filtro sul netto previsto | 168 | +0,0591007 |
+| Esclusi dal filtro | 76 | +0,219832 |
+| Ammessi dal filtro | 92 | −0,0736771 |
+
+Richiedere chiavi uniche, gruppi disgiunti ed esaustivi, conteggi esatti, coerenza dei sigilli e delle medie entro la precisione dichiarata. Se la riconciliazione fallisce, indicare NON RIPRODOTTO, fermare le inferenze dei punti 4 e 5 e completare i punti indipendenti. Vietato ricostruire valori individuali dagli aggregati.
+
+**4 — Misurare la correlazione predetto/osservato.** L'unica ipotesi primaria è che a un netto previsto maggiore corrisponda un netto osservato tendenzialmente maggiore. Calcolare il coefficiente di Spearman sulle 168 coppie riconciliate prima del filtro, con ranghi medi per i pari merito. Nessuna selezione dei soli ammessi. Riportare giorni server distinti, istanti M5, simboli, concentrazione e sovrapposizioni. Con ranghi costanti riportare N.D.
+
+Per l'intervallo al 95% usare bootstrap percentile con 10.000 ricampionamenti e seed 50. Estrarre con reinserimento giornate server intere in numero pari a quelle osservate, preservando insieme tutti gli strumenti e segnali di ciascuna giornata e ricalcolando i ranghi. Dichiarare repliche non definite e dipendenza residua tra giorni. Per prudenza, sotto 10 giornate distinte con segnali riportare soltanto la stima descrittiva e indicare l'incertezza non stimabile in modo affidabile. Anche sopra tale minimo, con blocchi non informativi o dipendenza incompatibile con l'inferenza giornaliera, sospendere il giudizio.
+
+Con intervallo utilizzabile, estremi entrambi positivi indicano supporto all'ordinamento nel campione, entrambi negativi indicano ordinamento inverso, zero incluso indica esito inconcludente. Nessuna conclusione indipendente fuori campione o sulla profittabilità.
+
+**5 — Spiegare il passaggio da 168 a 92.** Sulle medesime righe verificare segno LONG, indice di uscita, unità, allineamento temporale, costo e applicazione esatta del filtro `expected > 0`. Distinguere tra capacità di ordinamento e qualità della soglia zero. Per i due gruppi riportare previsione e osservazione medie, errore con segno (previsto meno osservato), mediana, quota di netti positivi e contributi del lordo e dei costi al divario. Mostrare la concentrazione per giornata e strumento e la relazione con la stima locale già applicata. Identificare quanto spiegano eventuali errori tecnici, calibrazione, costi e composizione del campione. Dichiarare le cause residue non identificabili.
+
+I 92 ammessi a questo passaggio precedono il veto M1 e i vincoli esecutivi. I 39 piani e le 24 operazioni storiche di EXP-046 restano dati distinti. I netti dei 76 esclusi sono risultati teorici per segnale. Vietato convertirli in P&L di portafoglio, simulare una strategia inversa, eliminare il filtro o cercare soglie migliori.
+
+**6 — Completare il recupero M1 dove possibile.** Operare dopo aver fissato le prove del replay, sui 108 strumenti già censiti. Consultare copertura e lacune precedenti, incluse le conversioni dei 62 aggiuntivi. Verificare MaxBars dalle informazioni locali disponibili e recuperare dai soli archivi, cache e tick locali autorizzati i minuti documentabili ancora mancanti. Evitare scansioni integrali già risultate infruttuose su fonti immutate. Riutilizzare le regole esistenti di timestamp, sessione, deduplicazione e qualità. Nessuna interpolazione o sostituzione di barre sigillate.
+
+Salvare eventuali integrazioni locali nel percorso storico esistente solo se separato dai dati in uso e senza sovrascritture. In caso contrario tenere separati i soli incrementi verificati per una futura integrazione. Indicare distintamente recuperato, integrato e residuo. Misurare a denominatore invariato fit e replay, prima/dopo per i 46, i 62 e il totale. Su 108 strumenti EXP-049 rilevava 1.372.918/2.433.596 nel fit e 936.582/946.283 nel replay. Se servono accesso ulteriore al broker, riavvio di MT5 o modifica di MaxBars, lasciare il residuo documentato senza intervenire.
+
+### 3. Verifica funzionale integrata, consegna e STOP
+
+Una sola esecuzione lineare sui dati reali disponibili, senza microtest, unit test aggiuntivi, script di collaudo separati, strategie alternative, nuovi modelli, branch esplorativi, nuovi servizi o duplicazione di dataset. Riutilizzare il codice esistente con il minimo adattamento offline necessario. Non richiamare funzioni che avviano il laboratorio, si collegano al broker o sovrascrivono gli archivi di EXP-049. Usare soltanto risorse gratuite locali. Limitare il carico della ricerca e, in caso di contesa, rallentare o sospendere esclusivamente l'analisi offline.
+
+**Continuità vincolante.** Nessun arresto, pausa, riavvio o duplicazione di MT5, A o B. Nessun intervento su pesi, ottimizzatori, checkpoint, lotti, richiamo, log operativi, soglie, filtri, configurazione o codice in uso. Rispettare ogni sospensione automatica. Se una GRU è già ferma, documentarlo senza forzarla e proseguire le analisi indipendenti. Nessun ordine demo o reale, paper trading, accesso operativo al broker, abilitazione di Algo Trading, spesa, VPS, deploy o intervento su Bradipo. PC acceso.
+
+Riconciliare in un'unica verifica finale le fonti e le chiavi, le metriche e i contatori di A e B prima/dopo. Distinguere attesa di mercato, assenza di esiti maturi, avanzamento effettivo di AdamW ed eventuali anomalie. Registrare qui per ciascuno dei sei punti esito, numeri, limiti, comandi riproducibili, versioni e riferimenti alle prove locali. Una correlazione negativa o inconcludente è un risultato scientifico ammissibile. Non dichiarare RISOLTO un recupero incompleto o una verifica priva dei dati necessari.
+
+Autorizzati commit e push su `main` del registro e degli eventuali soli adattamenti offline pertinenti e pubblicabili. Verificare SHA remoto, file modificati e stato locale. Dataset, coppie individuali, tick, checkpoint, log riservati e credenziali restano locali. Nessun force push o reset.
+
+**STOP al termine di TRL-045. Lasciare in funzione MT5 e l'apprendimento progressivo separato delle due GRU nel rispetto delle protezioni. Non avviare TRL-046.**
