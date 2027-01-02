@@ -2839,3 +2839,69 @@ Riconciliare in un'unica verifica finale le fonti e le chiavi, le metriche e i c
 Autorizzati commit e push su `main` del registro e degli eventuali soli adattamenti offline pertinenti e pubblicabili. Verificare SHA remoto, file modificati e stato locale. Dataset, coppie individuali, tick, checkpoint, log riservati e credenziali restano locali. Nessun force push o reset.
 
 **STOP al termine di TRL-045. Lasciare in funzione MT5 e l'apprendimento progressivo separato delle due GRU nel rispetto delle protezioni. Non avviare TRL-046.**
+
+### EXP-050 | Preregistrazione locale 2027-01-02T11:27:52.517017+01:00
+
+Base 5f76772, ordine df7610f. Sei punti e criteri invariati. Una esecuzione offline con .venv/Scripts/python.exe -B -u trl045.py. Maggio 2026 A, 8192 chiavi simbolo/chiusura M5/orizzonte, seed 49. B corrected luglio per calibrazione, 1 agosto-15 settembre 2026 server per sviluppo, LONG 15m. Chiavi simbolo/M5/orizzonte, sigilli giornalieri e SHA-256. Float32 originale, aggregati float64, tolleranza assoluta 1e-10 sulle medie archiviate. Spearman con ranghi medi, percentile giornaliero 10000 repliche PCG64 seed 50, minimo 10 giorni. Copertura a denominatori EXP-049. Test finale chiuso.
+
+- `trl038.py` 600c19ed2c5058693ba4d7401257c441607915b42e31b7a97175448e8dfc2189
+- `trl039.py` e68959ade4290bb301cee7a5d1ce2ccadd2290e70b28d52646a5145c2083fafa
+- `trl040.py` f6df7904864504350da2258f13caa7b282a924f0fc708e8eaaadbb43dbda6e80
+- `trl041.py` 735c617158c9efd1bf235b45e48bacba253490fe2fdc8fa8492cf88def1be922
+- `trl042.py` fe1f2a178918f1243b200d5ade1cdce8bf4001330b3e6d2fd8472e705f0daaf2
+- `trl043.py` 7b222796cd98000794b626f067d83d9b83be56f96a7c0402ff825a9f18b1c5d1
+- `data/trl027/039/learner-v4.pt` 12e64e28978ef3e91441866eb91d11526b289be645546940c7a96098b97eacad
+- `data/trl027/039/prospective.pt` f96164367a68644de89e2877f3b2e3e3f452d6ea1b24cead2fa9bde79249a802
+- `data/trl027/047/initialA.pt` b7b36d6accd155309ad6d294285a59c80e2654a8732dd4127caacb8c2cb55d8c
+- `data/trl027/047/archive049.json` 91a652120ba94980ea120a302e03d9ce104392caf188f74b54575e01aa5ec128
+- `data/trl027/043/pre-resume-20270102.pt` 2b5dfd8bc3ba33db08bf46dda015bd67093d532936698c12b02fe7fdbcb84b70
+- `data/trl027/046/candidate.pt` f72016f7fb77ccd412b1eeb3e71351d55baf2fa545ce04e561ad0269dcb2ef47
+- `data/trl027/046/forecast.npz` 7606c1561edfd85b317103c403e29a3c04e501f74fc4cffce1d707a1147856d2
+- `data/trl027/046/fit.json` 5cc2a7487df3bf5af0d82325f17bea44537a7b87bd8ef3c275aa29b9ac210f17
+- `data/trl027/046/main-coverage.json` 63a504d47b8b181982b63321f82f62a329f465f35e39b4fb55f8a9d48220346d
+- `data/trl027/046/cross-coverage.json` 5eca75c798fc95537dae783e846370f6618dd4e8ebb6feb016dcc845aee43bff
+- `data/trl027/catalog.json` c97b2d0f38a4ae5c13b84fa554b0d1b51798b4a3143da0e9d3dd6f3bd477d95d
+- `A cp2125` f428109db03d0d6d74d9f2246e6086beb69a516882f19ad1d84b32069d1ba313
+- `B cp843` 0b01dbbe0512eafda9dea1a99b73a32f776bd1a5c9046ec531bfec80402e6d8c
+
+### TRL-045 / EXP-050 | 2 gennaio 2027 | CONCLUSA, PARZIALE
+
+Unica esecuzione integrata di sviluppo, profilo Workspace con sandbox Windows per comando. Codice offline trl045.py, blob Git 2a2ac08f413631d7fe05cf1fd16af99ef576481a. Prove private in data/trl027/047, audit050.json SHA-256 9a47e9d9d8fcabaaedf601c89e3024a68fce21a0c53fea9e40df343c4fb36b4b e pairs050.json 3cc2ac45f2fc3fbbb5b527e25968f476b9e572a26398f95bbdc8b48eb6f9e877. Output esclusivi, non sovrascrivere. I checkpoint operativi ruotano, gli hash identificano la lettura senza garantirne la disponibilita futura.
+
+**1. Memoria A.** Identita delle caratteristiche EXP-049 verificata, stesse regole e seed, 8192 chiavi uniche su 45 strumenti, hash 0bd4fe7019d92c08a143f1fda58831148a609575d89e43b9959ac9f53ae63143. Maggio precede il richiamo di dicembre. EXP-049 conservava aggregati, non un elenco indipendente delle chiavi. Risultati Brier / MAE, inferiori migliori.
+
+|Durata|N|A congelata|EXP-049 v3440|A v4021|Delta assoluto vs congelata|Delta relativo|
+|---|---:|---|---|---|---|---|
+|15m|4053|0.777353 / 1.570447|0.776143 / 1.598567|0.789268 / 1.620226|+0.011916 / +0.049779|+1.53% / +3.17%|
+|60m|4139|0.747363 / 2.500948|0.751277 / 2.524832|0.759271 / 2.555856|+0.011908 / +0.054908|+1.59% / +2.20%|
+|Totale|8192|0.762200 / 2.040581|0.763580 / 2.066561|0.774112 / 2.092952|+0.011912 / +0.052371|+1.56% / +2.57%|
+
+Rispetto a v3440 +1.38% / +1.28% complessivi. Classi 0/1/2 rispettivamente 2609, 2993, 2590 casi, Brier 0.9010 a 0.8632, 0.4483 a 0.4497, 0.9851 a 1.0593. Dettaglio classe e simbolo per durata in audit050.memory. KSMUSD, LTCUSD e POLUSD oltre +25% relativo aggregato su basi piccole, Brier finali 0.010706, 3.24e-7 e 1.77e-8.
+
+Sui 12 casi a 15m la metrica critica corrente e il Brier 0.210804 a 0.260781 (+23.71%), MAE -42.14%. Il precedente over25 non e riproducibile con certezza senza i pesi di quel ciclo. Nessun superamento aggregato sul campione esteso. Protezione distinta Brier 60m 0.237668 rispetto a baseline 1.152229, zero superamenti consecutivi su 10. Resta attivo il controllo prospettico su tre periodi consecutivi con peggioramento almeno 5%. Nessuna sospensione.
+
+**2. Arretrati A.** Da cp2011 v3497 AdamW 36476 a cp2125, 308 revoche aggiuntive, tre ricostruzioni e 512 passi riprodotti distinti da 9 lotti nuovi. Il 2 gennaio alle 11:44:27 server un solo passo 36471 ha consolidato 85 esiti di 7 emissioni del 1 gennaio 22:40-23:35, 8 richiami attesi ed effettivi contro 7 se separati per emissione. Brier memoria 0.233466 contro 0.225285 prima dello spegnimento, confronto confuso dalle revisioni. Due cicli successivi sulla stessa emissione con 12 e 2 esiti hanno mantenuto 1 richiamo complessivo. Tutti i passi controllati rispettano floor(n/10). A raggruppa per chiamata, B per consolidamento M5 entro chiamata. Nessuna evidenza che serva trasferire la modifica di B ad A. Cronologia e revoche in audit050.backlog.
+
+**3. RIPRODOTTO.** 46 strumenti, caratteristiche e 77 sigilli verificati, 168 chiavi LONG 15m uniche e mature. Gruppi disgiunti ed esaustivi. Tutti gli aggregati economici concordano con archive049.replayFilters a 1e-10. Uscita dopo 3 barre, maturazione dopo ulteriori 300 s, predizione colonna 3, target 1, costi detratti una volta. Nessun nuovo training o ricalcolo delle previsioni B.
+
+**4. INCONCLUDENTE.** Spearman -0.084779 prima del filtro, 162 istanti M5, 6 simboli, 233 coppie sovrapposte sullo stesso simbolo. Solo 4 giorni server dal 21 al 24 agosto 2026 con 15/27/22/104 segnali. Bootstrap non eseguito per regola minima di 10 giorni, intervallo non stimabile in modo affidabile. Nessuna evidenza indipendente di ordinamento inverso o profitto.
+
+**5. Filtro expected > 0.** Unita di volatilita M5 per segnale. Errore previsto meno osservato.
+
+|Gruppo|N|Previsto medio / mediana|Osservato medio / mediana|Errore medio / mediana|Positivi osservati|Lordo|Costo|
+|---|---:|---|---|---|---:|---:|---:|
+|Tutti|168|0.265130 / 0.038937|0.059101 / 0.027809|0.206029 / 0.157377|50.60%|0.100957|0.041857|
+|Esclusi|76|-0.234784 / -0.133190|0.219832 / 0.354061|-0.454616 / -0.439417|56.58%|0.263786|0.043954|
+|Ammessi|92|0.678102 / 0.358801|-0.073677 / -0.162906|0.751779 / 0.693040|45.65%|-0.033554|0.040124|
+
+Divario ammessi meno esclusi -0.293509, lordo -0.297340 e vantaggio costi +0.003831. Spread/slippage/commissioni ammessi 0.012499/0.024205/0.003420 contro 0.014450/0.022288/0.007216. La stima locale era positiva in entrambi i gruppi (0.037214 e 0.037937), rho con osservato +0.0950. Forte errore di calibrazione nel campione, nessun errore tecnico identificato nei controlli. XRPUSD 55/23 e XAUUSD 22/41 ammessi/esclusi. Pesando le medie comuni di ciascuno strato per la differenza di frequenza, componente descrittiva per strumento -0.119694 o per giorno -0.200701, non additive e non causali. Cause residue non identificabili. I 92 precedono veto M1 e vincoli, distinti dai 39 piani e 24 operazioni. Nessun P&L attribuito agli esclusi.
+
+**6. PARZIALE.** MaxBars 100000 in common.ini, valore runtime non interrogato. Verificate coperture archiviate, percorsi di conversione dei 62, assenza di incrementi datati utilizzabili, 1738 finestre senza tick, 786 cache mensili TKC pertinenti senza cambiamenti successivi ad archive049. Presenti 108 HCC annuali, 93 con mtime successivo, senza lettore offline validato per estrarne minuti. La modifica del file annuale non prova nuove barre nel periodo. Zero minuti recuperati e integrati. Denominatori e conteggi EXP-049 riconciliati con gli archivi di copertura, senza ripetere scansioni integrali. Residui in finestre M5 prive di copertura M1, non minuti distinti.
+
+|Universo|Fit prima e dopo|Residuo|Replay prima e dopo|Residuo|
+|---|---:|---:|---:|---:|
+|46|714250/1142666|428416|450831/457286|6455|
+|62|658668/1290930|632262|485751/488997|3246|
+|108|1372918/2433596|1060678|936582/946283|9701|
+
+**Continuita.** 02/01/2027 11:27:52 locale CET, 12:27:52 server, fino a 12:32:05 server. MT5-TRL PID 1348 online, A PID 11964 cp2125 a 2138, v4021 a 4022, AdamW 36479 a 36480, appresi 20813 a 20826, pendenti 179 a 194, revisioni 1213, ultimo passo 12:32:04. B PID 4148 cp843 a 852, v976 a 977, AdamW 22213 a 22214, appresi 19447 a 19472, pendenti 1463 a 1529, revocati 822, ultimo passo 12:31:27. Snapshot di fine calcolo in audit050.after precedenti a questi passi naturali osservati durante il rapporto. SHA-256 cp2138 6125b597674d615e5af7c3f472f53199040d3f24c989e3a2abca3bc6b8f2ac6a e cp852 1b716f96f22b803a896b75bd2bf242abbfb7b160e7514f8368c4b7053c7f6503. Nessun halt. Avvisi diagnostici critical A 15m e B 60/120m, protezioni invariate. Nessun intervento sui processi, nessun ordine. STOP TRL-045. Test finale 2028 chiuso.
