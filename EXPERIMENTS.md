@@ -2971,3 +2971,92 @@ Completare autonomamente tutti i punti indipendenti anche se una fonte è incomp
 Autorizzati commit e push su `main` del registro e degli eventuali soli adattamenti offline pertinenti e pubblicabili. Verificare SHA remoto, file modificati e stato locale separatamente. Dati proprietari, previsioni individuali, checkpoint, log riservati e credenziali rimangono locali. Senza prova dell'allineamento Git o dei requisiti essenziali usare PARZIALE o BLOCCATO secondo le evidenze.
 
 **STOP al termine di TRL-046. Lasciare il PC acceso, MT5 e l'apprendimento progressivo di A e B attivi nel rispetto delle protezioni. Non avviare TRL-047.**
+
+### EXP-051 | Preregistrazione 2027-01-02T11:47:53.647414+01:00
+
+Ordine 146ffaa, base 7a831da, un tentativo offline con .venv/Scripts/python.exe -B -u trl046.py. Taglio per modello al saved nominale server del checkpoint indicato. Chiave fonte, simbolo, chiusura M5 e durata. Ledger sigillato stabile senza conflitti o revoche. B versione positiva, A successiva ad initialA per tempo e versione. Primaria media per chiave della differenza MAE B progressiva meno congelata sui due lati, anche FLAT. Bootstrap giornaliero seed 51, 10000 repliche solo con almeno 10 giorni e dipendenza compatibile. Storico B luglio 2026 calibrazione separata, 1 agosto-15 settembre sviluppo, due < limite del periodo. Fonti 46 originali e 62 ricostruite distinte. Nessun uso del 2028. Float32 originale, statistiche float64, tolleranze identita target e confronto A/B 1e-5 assoluto e relativo, input economici 1e-10 assoluto. Segno zero concorde solo con zero. Regime originale o N.D., volatilita in tick fasce 2/10/50, costo normalizzato 0.1/0.5/1/5, categoria originale. Sensibilita gradienti ultimo lotto disponibile con richiamo sui checkpoint letti, nessun passo.
+
+- A cp2187 saved 1798894059.318721 SHA-256 7cbbb304927a7c18c92fb4e1d72195c4efebea44e08da167b6f0ad73115d5db5
+- B cp887 saved 1798894062.531839 SHA-256 2d4c0cf94751f326b3d3e629206b2c85aa73d5441bcc5bb3433efae43da0ff6d
+- trl027.py 0f1f96d325badf5cdceccb8196194232604f052e689995c45432d57236ee034f
+- trl035.py 738a02bb0196a788459dc4272e3cfd9d6feac6d4700fafe9520176933011ac75
+- trl038.py 600c19ed2c5058693ba4d7401257c441607915b42e31b7a97175448e8dfc2189
+- trl039.py e68959ade4290bb301cee7a5d1ce2ccadd2290e70b28d52646a5145c2083fafa
+- trl040.py f6df7904864504350da2258f13caa7b282a924f0fc708e8eaaadbb43dbda6e80
+- trl041.py 735c617158c9efd1bf235b45e48bacba253490fe2fdc8fa8492cf88def1be922
+- trl042.py fe1f2a178918f1243b200d5ade1cdce8bf4001330b3e6d2fd8472e705f0daaf2
+- trl043.py 7b222796cd98000794b626f067d83d9b83be56f96a7c0402ff825a9f18b1c5d1
+- trl045.py 05e96302289382acb61e555cc95d854fca8e543f876cef72a9138a01189c82c6
+- trl046.py 4c55b5a99441b9ec3861cf65e416f4a0e17fc852e7c445754813dbfd8595c7aa
+- data/trl027/046/candidate.pt f72016f7fb77ccd412b1eeb3e71351d55baf2fa545ce04e561ad0269dcb2ef47
+- data/trl027/046/dated.pt d15ddf73421effb89c42aac11d47051bcef89b0bd7b422194544ddd812b7415a
+- data/trl027/046/forecast.npz 7606c1561edfd85b317103c403e29a3c04e501f74fc4cffce1d707a1147856d2
+- data/trl027/046/fit.json 5cc2a7487df3bf5af0d82325f17bea44537a7b87bd8ef3c275aa29b9ac210f17
+- data/trl027/047/initialA.pt b7b36d6accd155309ad6d294285a59c80e2654a8732dd4127caacb8c2cb55d8c
+- data/trl027/047/memory.pt c3668015d36628a849edb09c263dbb0284d72566389d71af74ae58e36579bd14
+- data/trl027/047/archive049.json 91a652120ba94980ea120a302e03d9ce104392caf188f74b54575e01aa5ec128
+- data/trl027/047/audit050.json 9a47e9d9d8fcabaaedf601c89e3024a68fce21a0c53fea9e40df343c4fb36b4b
+- data/trl027/047/accounting.json be8d821354d6924359b743c40a7a00fc5ce7cab675082c16f0e0a55c53a71f4f
+- data/trl027/047/cost048.json 8d118fe3e4156509d813b3facb62a2c5afb696bed5edeebc1b3afed5780ffd26
+
+### TRL-046 / EXP-051 | 2 gennaio 2027 | CONCLUSA, PARZIALE
+
+**P0.1.** AlbertoPC, Workspace in sandbox Windows per comando. main locale 5f76772, indice inizialmente invariato. EXPERIMENTS.md e trl045.py coincidevano esattamente con i blob 11339b4 e 2a2ac08 di 7a831da. Aggiunta solo la coda dell'ordine, verificato blob dbe0dec di 146ffaa. Git fetch origin main ha restituito `error: cannot open '.git/FETCH_HEAD': Permission denied`. Nessun reset o sostituzione di moduli. Pubblicazione tramite GitHub, HEAD locale distinto.
+
+Comando offline dalla radice con OMP_NUM_THREADS=2 e OPENBLAS_NUM_THREADS=1, priorita sotto la normale, `.venv/Scripts/python.exe -B -u trl046.py`. Un protocollo, senza ricerca di varianti. L'esecuzione ha richiesto riprese tecniche delle sole parti interrotte. L'analisi di B ha incontrato lo schema precedente privo di spread. Conservati gli stati di ammissibilita del taglio in 043 e 047/cut051.json. Ripresi stessi blocchi e sole etichette gia stabili entro il taglio. L'inferenza storica dei 62 e stata ripetuta per completare i controlli di precisione e fine serie, senza nuove ipotesi o modifiche ai pesi. Versione consolidata SHA-256 e80ad813b6969320026daf2ee7b990b1f40bb22b2ae8d594ccb1e5eb613ccfa3. Riproduzione dei valori prospettici esatti subordinata alla disponibilita dei checkpoint rotanti. Non riscrivere gli output locali.
+
+**P0.6. Esito primario INCONCLUDENTE.** Previsioni effettive prima dei filtri, 18505 coppie B su 94 strumenti, comprese FLAT. Scartate dal confronto 1057 chiavi consolidate antecedenti agli aggiornamenti. MAE sui due lati da 4.840528 a 4.609594, delta -0.230934 (-4.77%), LONG -0.363996 e SHORT -0.097872. Bias da +1.540783 a +0.779170, Brier da 0.544679 a 0.521364. Spearman LONG da 0.64528 a 0.63105, SHORT da 0.32438 a 0.36800. Solo tre giorni server, nessun intervallo affidabile e nessun bootstrap secondo protocollo. Il 31 dicembre 15713 casi (-0.114825), 1 gennaio 2559 (-1.011810), 2 gennaio 233 (+0.515131). Durata dominante per contributo 480m (-0.06057 sul totale), simboli AVXUSD -0.01930, EURDKK -0.01865 e BCHUSD -0.01785.
+
+|Minuti|Coppie B|Delta MAE|LONG|SHORT|
+|---:|---:|---:|---:|---:|
+|15|3413|-0.17485|-0.27802|-0.07168|
+|30|3317|-0.15247|-0.23752|-0.06741|
+|60|3123|-0.13949|-0.26642|-0.01257|
+|120|3095|-0.23921|-0.33952|-0.13890|
+|240|3090|-0.27823|-0.40181|-0.15466|
+|480|2098|-0.53426|-0.80598|-0.26255|
+|1440|369|-0.03878|-0.49766|+0.42010|
+
+A rispetto a initialA su 3877 coppie successive, MAE 4.520990 a 4.281604 (-5.29%), Brier 0.45204 a 0.44825. Su 3971 chiavi comuni compatibili a 15/60m, MAE B 3.36125 contro A 4.10552. I due confronti hanno universi diversi. Nessun congelato storico contemporaneo comparabile identificato. masked escluso.
+
+**P0.2 e P0.3.** Fonti distinte per simbolo/M5/durata, versione nel blocco prospettico o stato di inizio giorno. Storico EXP-046 corrected verificato sui 77 sigilli e identita delle caratteristiche. Per i 62 inferenza dated.pt con scaler originale, conversioni as-of e conteggi giornalieri di EXP-049, senza attribuzione dei sigilli dei 46. Luglio separato. A 8781 chiavi economiche valide sui 46. B 19562 su 95 dei 108, 1691 pendenti, 4537 non verificabili, 822 revocate e 345 invalide. Tre interruzioni nella sequenza delle emissioni B, massima distanza 94200 secondi, senza inferire la causa. Nessun riempimento. B 8069 LONG e 4729 SHORT prima dei filtri. Le 24 ore escludono finanziamenti non verificabili. Tutti i netti sono target normalizzati per volatilita M5, non P&L.
+
+Spearman con ranghi medi, serie costanti N.D. Nei 46 a 15m la correlazione netta LONG 0.8603 scende a 0.053 sui soli LONG previsti. Correlazione movimento implicito/lordo 0.0247. Su B prospettica a 15m rispettivamente 0.7158, -0.031 e 0.0418. Su 19562 chiavi di B 18762 hanno una precedente finestra sovrapposta nello stesso simbolo e durata. Correlazione netta elevata compatibile con costi condivisi, non prova di ordinamento direzionale. Resta descrittivo il risultato EXP-050 di -0.084779 su 168 casi filtrati.
+
+**P0.4.** Ordine componenti CE, LONG, SHORT, massimo e minimo. Smooth L1. A storico trl035 e progressivo trl038 pesi 1/0.25/0.25/0.25/0.25, maschera economica per prime tre, escursioni su tutte. Storico media su due durate, online singola etichetta. B trl041 e trl042 1/0.5/0.5/0.25/0.25, media su coppie mature ammesse nel lotto. Richiamo online floor(n/10), clipping globale 1. Medie ponderate prospettiche sulle chiavi economiche valide A 0.8954/1.0333/1.0102/0.1805/0.2377 e B 0.8627/2.1255/2.0226/0.3354/0.6785. Quote per cella nei risultati locali. Nessuna attribuzione esatta ai passi storici privi dei pesi immediatamente precedenti.
+
+Sensibilita dei parametri condivisi prima del clipping su copie successive all'ultimo lotto. A sequenza 190, 26+2, maschera 27, quote percentuali 7.97/43.30/44.83/2.47/1.43, norme 1.200/2.713/2.733/0.132/0.174, coseni col totale 0.145/0.731/0.907/0.076/0.067. B sequenza 291, 39+3, quote 4.18/47.23/43.65/2.58/2.36, norme 1.503/9.130/7.718/0.297/0.205, coseni 0.166/0.533/-0.287/0.220/0.372. Conflitto SHORT locale in B, non generalizzabile ad AdamW.
+
+**P0.5 e P0.7.** Nei 46 di sviluppo MAE LONG/SHORT 5.4506/5.4940, pari peso per simbolo entro durata poi peso per numerosita delle durate 5.0390/5.0691. Quote di errore LONG/SHORT XRPUSD 2.45/2.42%, XAUUSD 0.85/0.83%, KSMUSD 26.65/26.88%, POLUSD 7.00/7.43%. Su B prospettica 2.68/2.75%, 0.69/0.75%, 15.18/12.58%, 3.64/2.21%. Frequenze target SHORT/FLAT/LONG 693477/1454647/704671 sui 46 e 7422/6473/5667 su B prospettica. Segni corretti B 68.50% LONG e 62.99% SHORT, zero solo con zero.
+
+Volatilita minima un tick, spread da point, slippage doppio arrotondato, commissione andata/ritorno convertita. Nei blocchi legacy B 16770 componenti spread ricavate invertendo la normalizzazione non saturata e arrotondando alla griglia. Commissione residua, regime assente N.D. Scaler a +/-8, maschere B sulle caratteristiche mancanti. Nei 46 a 15m target minimo -1600 contro previsione minima -100.04, compressione degli estremi. La semisomma negativa stima il costo, la semidifferenza il movimento. Scarti oltre tolleranza nella semidifferenza mantenuti nei risultati. I target individuali storici sono verificati direttamente in float32. Raccomandati controllo degli indici finali senza troncamento e diagnostica del movimento in float64 dai prezzi. Nessuna modifica operativa.
+
+**Copertura e precisione.** Sviluppo 2852795 chiavi sui 46 e 2979232 sui 62. Luglio 1966357 e 2137417. Tutti i 108 presenti. Sigilli dei 46 e hash delle 77 giornate ricostruite dei 62 riconciliati anche dopo la ripresa. Nei 62 MAE LONG/SHORT 3.23190/3.23957. Spearman 15m 0.5417/0.5296, movimento 0.0427. Su luglio e sviluppo 43 scarti di semidifferenza nei 46 e 1 nei 62, massimo 0.00002570. Nessuno scarto di costo oltre tolleranza nello storico ammesso. Difetto verificato in trl040.targets, il minimo fra indice finale e ultima riga puo far coincidere il timestamp anche con barre mancanti. Esclusi solo nell'analisi 13 casi a 1440m su 13 strumenti aggiuntivi, da ES35 a MidDE50, elenco in cross051.incomplete. Raccomandato richiedere indice completo e continuita prima della maturazione. Non dimostrato un effetto sui pesi o sul confronto primario.
+
+**P1.8.** Banchi di 8192 ciascuno, non appaiati. A stesse chiavi EXP-050. B audit distinto da recall. Valori complessivi Brier/MAE A 0.76220/2.04058 a 0.77374/2.09415 (EXP-050 0.77411/2.09295), B 0.72517/3.88758 a 0.73927/4.10549 (EXP-049 0.68649/3.86649). Variazioni rispetto al congelato.
+
+|Rete e gruppo|Delta Brier|%|Delta MAE|%|
+|---|---:|---:|---:|---:|
+|A tutti|0.01154|1.51|0.05357|2.63|
+|A 15|0.01148|1.48|0.04839|3.08|
+|A 60|0.01160|1.55|0.05864|2.34|
+|A SHORT|-0.03990|-4.43|-0.23414|-8.79|
+|A FLAT|0.00275|0.61|0.11383|11.90|
+|A LONG|0.07352|7.46|0.27375|10.27|
+|B tutti|0.01410|1.94|0.21791|5.61|
+|B 15|-0.05697|-7.67|0.03141|1.73|
+|B 30|-0.02007|-2.74|0.18178|8.81|
+|B 60|0.07031|9.65|0.39816|15.97|
+|B 120|0.10552|14.48|0.53734|16.02|
+|B 240|0.01393|1.92|0.15390|3.63|
+|B 480|-0.01299|-1.86|0.08296|1.39|
+|B 1440|-0.01898|-2.66|0.05989|0.58|
+|B SHORT|-0.40926|-50.39|-0.87866|-17.11|
+|B FLAT|0.14185|22.76|0.46809|24.73|
+|B LONG|0.30276|40.31|1.05646|21.74|
+
+**P1.9.** Monitor 12:52:42 server. A fissa 308345 casi luglio, 18 fasce popolate, 11 direzionali, 16 con almeno 100 casi e 10 giorni, nessun limite inferiore positivo. B mobile 17581 casi invariati (046 497, 047 15581, 048+ 1503). Per durata crescente 3400/3322/3226/3121/2942/1570/0. Fasce popolate 90, direzionali 48, 39 con almeno 100 casi, nessuna con 10 giorni, massimo 2 e mancano almeno 8. Prima meta vuota, zero qualificate. Fonti, voti, limiti, due meta e deficit per fascia in audit051.monitorEnd.bands.bands, esclusioni per lato e durata in detail. A da 855 a 869 opportunita, B da 5992 a 6083 (2668 FLAT, 113 rollover, 3302 campione). Zero ammissioni, piani ed esecuzioni interne, posizioni aperte e chiuse zero in base e stress. Metriche di rendimento e rischio N.D.
+
+**Continuita.** 11:47:53 CET, 12:47:53 server alla preregistrazione. MT5-TRL PID 1348, A 11964, B 4148. Fino alle 12:53:25 server A cp2187 a 2206 v4026 a 4028 AdamW 36484 a 36486, appresi 20896 a 20922, pendenti inclusi provvisori 199 a 203, revocati 1210, ultimo passo 12:52:20. B cp887 a 898 v980 a 981 AdamW 22217 a 22218, appresi 19562 a 19600, pendenti 1691 a 1744, revocati 822, ultimo passo 12:51:31. Cp852 e 854 precedenti compatibili con letture successive. SHA-256 A f29f9c857395beb2af3f8379ed6fd7d5e00c8f6ac9f017bcc3a51a032e44a4d4, B 512a9713b2fc0ae961f3f5c7111a853d61d52a85c3e630dd3e5e0e770fc4bc77. Avvisi critical sui 12 casi A 15m e B 60/120m, nessuna sospensione. Nessuna modifica alle protezioni o agli ottimizzatori.
+
+Prove locali sotto data/trl027/047. audit051.json 8bd7dffb39107e77cdbe09bfb1ac1f4c51040b931fed1036172a15ef36cc065b contiene A, gradienti, memoria, monitor e tracce delle interruzioni. Per le sezioni riprese fanno fede economic051.json 1fde02d434e6315515505e48d004c4952d736b231cb9806a8831b3c660467e3f (B prospettica), original051.json 7266f6e8f5eba89b01c496e9b66dcaaf141f1bcc407952ea458f5abecd0f0277 e cross051.json a6431c968b75f0b27ea229abccce3ae6dd13807ba52160540d4e12b33ef7c443. Dettagli per gruppo in periods, vettori N, previsto, osservato, bias, MAE, segno, lordo, spread, slippage, commissione, costo, quota errore e per simbolo rho totale e selezionato. Nessuna prova di profitto. Test finale chiuso. STOP TRL-046.
