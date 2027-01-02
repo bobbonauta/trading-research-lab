@@ -457,7 +457,7 @@ class Candidate:
         if not torch.isfinite(grad+loss) or not all(torch.isfinite(p).all() for p in self.net.parameters()):
             memory=None
         else:memory=self.memory()
-        if not memory or any(v>base*1.25 for v,base in zip(memory,s["baseline"])):
+        if not memory or not np.isfinite(memory).all() or any(v>base*1.25 for v,base in zip(memory,s["baseline"])):
             save(OUT/f"rejected-{s['serial']}.pt",packed((self.net.state_dict(),self.opt.state_dict(),memory,ids)))
             self.restore(last)
             s["halt"]="memory or nonfinite"
@@ -475,7 +475,13 @@ class Candidate:
                 y=o["y"]
                 o["errors"]=(float(((a.probabilities(z[None])[0]-np.eye(3)[int(y[0])])**2).sum()),
                              float(abs(z[3:5]-y[1:3]).mean()))
-        if rebuild:
+        # A safety halt must also protect the accepted weights during revisions.
+        if rebuild and s["halt"]:
+            s["rebuild_pending"]=True
+        if s["halt"]:
+            self.snapshot()
+            return
+        if s.pop("rebuild_pending",False) or rebuild:
             self.restore(read(BASE))
             s["memory"]=s["baseline"]
             for o in s["ledger"].values():o.pop("batch",None)
@@ -484,8 +490,13 @@ class Candidate:
                 self.train([j for j in batch if s["ledger"][j]["status"]=="stable"],seq)
         ids=[j for j,o in s["ledger"].items() if o["status"]=="stable" and "batch" not in o]
         if ids and not s["halt"]:
-            for u in sorted(set(j[0] for j in ids)):
-                batch=[j for j in ids if j[0]==u]
+            # Several forecast times can consolidate together after downtime.
+            # One AdamW step per observed M5 cohort, never per old issuance.
+            cohorts=defaultdict(list)
+            for key in ids:
+                cohorts[int(s["ledger"][key]["observed"]//300)].append(key)
+            for when in sorted(cohorts):
+                batch=sorted(cohorts[when])
                 self.train(batch,len(s["batches"]))
                 if s["halt"]:break
                 s["batches"].append(batch)
